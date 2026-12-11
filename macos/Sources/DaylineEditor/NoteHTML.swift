@@ -114,6 +114,26 @@ public enum NoteHTML {
 
     // MARK: HTML → text
 
+    /// HTML another app put on the clipboard (a web page, Notes, Google Docs), cut down to its structure:
+    /// headings, lists, bold, italic, links. Its fonts, sizes, colours and spacing are dropped, so the
+    /// pasted text looks like the rest of the note.
+    public static func foreign(_ html: String) -> String {
+        let s = html.replacingOccurrences(of: "<(style|script|head|title|template)\\b[^>]*>[\\s\\S]*?</\\1\\s*>", with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "\\s(color|bgcolor|class|face|size)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", with: "", options: [.regularExpression, .caseInsensitive])
+        // Inside style="…" only weight, slant and lines survive.
+        let re = try! NSRegularExpression(pattern: "\\sstyle\\s*=\\s*(\"([^\"]*)\"|'([^']*)')", options: .caseInsensitive)
+        let ns = s as NSString
+        var out = "", last = 0
+        for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+            let value = ns.substring(with: m.range(at: 2).location != NSNotFound ? m.range(at: 2) : m.range(at: 3))
+            let kept = css(value).filter { ["font-weight", "font-style", "text-decoration", "text-decoration-line"].contains($0.key) }
+            if !kept.isEmpty { out += " style=\"" + kept.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "; ") + "\"" }
+            last = m.range.location + m.range.length
+        }
+        return out + ns.substring(from: last)
+    }
+
     public static func attributed(from html: String, style: NoteStyle) -> NSAttributedString {
         var paras: [Para] = []
         if !NoteCodec.isHtml(html) {
@@ -333,7 +353,7 @@ public enum NoteHTML {
                 let c = css(attrs["style"])
                 if let v = c["color"], let col = NSColor.css(v) { s.color = col }
                 if let v = c["background"] ?? c["background-color"], let col = NSColor.css(v), col.alphaComponent > 0.01 { s.background = col }
-                if let w = c["font-weight"], w == "bold" || (Int(w) ?? 400) >= 600 { s.bold = true }
+                if let w = c["font-weight"] { s.bold = w == "bold" || w == "bolder" || (Int(w) ?? 400) >= 600 }   // Google Docs wraps everything in <b style="font-weight:normal">
                 if c["font-style"] == "italic" { s.italic = true }
                 if let d = c["text-decoration"] ?? c["text-decoration-line"] {
                     if d.contains("underline") { s.underline = true }

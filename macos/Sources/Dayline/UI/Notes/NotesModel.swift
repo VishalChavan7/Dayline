@@ -53,7 +53,11 @@ final class NotesUI: ObservableObject {
     @Published var selected: Int64?
     /// Changes when a different note is opened (not when the open note gets its id on first save).
     @Published var token = UUID()
-    @Published var filter: NotesFilter = .all
+    @Published var filter: NotesFilter = .all { didSet { if filter != oldValue { picked = [] } } }
+    /// Notes picked with ⌘-click or ⇧-click for actions on several at once (empty: none).
+    @Published var picked: Set<Int64> = []
+    /// Where a ⇧-click range starts.
+    var anchor: Int64?
     /// Locked notes unlocked in this session (they lock again when you open another note).
     @Published var unlocked: Set<Int64> = []
     @Published var panel: NotePanel?
@@ -113,7 +117,7 @@ final class NotesUI: ObservableObject {
     // Swiping left to right (or ››) brings them back in the opposite order.
 
     /// How many columns the window has room for right now (nil: all of them). Set by the view.
-    var capacity: Int?
+    @Published var capacity: Int?
     private var room: Int { min(maxLayout, capacity ?? maxLayout) }
 
     /// The slide used when a pane is hidden or shown.
@@ -124,6 +128,7 @@ final class NotesUI: ObservableObject {
     func canExpand(_ nav: Navigator) -> Bool { min(layout, room) < room || nav.sidebar == .detailOnly }
 
     func collapse(_ nav: Navigator, shown: Int? = nil) {
+        EditorHub.shared.holdWidthWhileSliding()
         withAnimation(Self.paneAnimation) {
             if nav.sidebar != .detailOnly { nav.sidebar = .detailOnly; return }
             let current = min(layout, shown ?? room)
@@ -134,6 +139,7 @@ final class NotesUI: ObservableObject {
     /// Brings back the next pane that will actually appear: when the window has no room for another
     /// column, the app's sidebar comes back instead of a column that wouldn't show.
     func expand(_ nav: Navigator) {
+        EditorHub.shared.holdWidthWhileSliding()
         withAnimation(Self.paneAnimation) {
             let current = min(layout, room)
             if current < room { layout = current + 1 } else if nav.sidebar == .detailOnly { nav.sidebar = .all }

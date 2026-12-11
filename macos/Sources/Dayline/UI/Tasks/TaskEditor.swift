@@ -10,6 +10,8 @@ struct TaskInspector: View {
     let taskId: Int64
     @State private var draft: TaskDraft?
     @State private var pending: Task<Void, Never>?
+    @FocusState private var titleFocused: Bool
+    @Environment(\.scheme) private var scheme
 
     var body: some View {
         if let current = draft ?? store.draft(for: taskId) {
@@ -22,6 +24,8 @@ struct TaskInspector: View {
                         }.buttonStyle(.plain).padding(.top, 3)
                         TextField("Title", text: binding.task.title, axis: .vertical)
                             .font(.title3.weight(.semibold)).textFieldStyle(.plain)
+                            .focused($titleFocused)
+                            .onChange(of: titleFocused) { _, on in if on { strongSelection() } }
                     }
                     TaskForm(draft: binding, isNew: false)
                     Divider()
@@ -39,9 +43,20 @@ struct TaskInspector: View {
             }
             .onChange(of: store.task(taskId)) { _, _ in
                 // Changed somewhere else (a click in the list, or sync): show it, unless you're mid-edit.
-                if pending == nil { draft = store.draft(for: taskId) }
+                guard pending == nil, var fresh = store.draft(for: taskId) else { return }
+                // Saving trims the title; keep the space you just typed at the end of it.
+                if let typed = draft?.task.title, typed.trimmingCharacters(in: .whitespacesAndNewlines) == fresh.task.title { fresh.task.title = typed }
+                draft = fresh
             }
             .onDisappear { saveNow() }
+        }
+    }
+
+    /// The system's pale selection was hard to see on this panel, so the title's editor uses the theme colour.
+    func strongSelection() {
+        DispatchQueue.main.async {
+            guard let tv = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+            tv.selectedTextAttributes[.backgroundColor] = NSColor(scheme.primary).withAlphaComponent(0.32)
         }
     }
 

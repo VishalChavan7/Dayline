@@ -13,14 +13,19 @@ struct NotesView: View {
     @State private var confirmEmptyTrash = false
 
     var body: some View {
-        GeometryReader { geo in
-            panes(width: geo.size.width)
-                .background(SwipeCatcher { leftward in
-                    if leftward { ui.collapse(nav, shown: shown(width: geo.size.width)) } else { ui.expand(nav) }
-                })
-                .onAppear { ui.capacity = capacity(width: geo.size.width) }
-                .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
-        }
+        // The width only decides how many columns fit, so the list and editor aren't rebuilt on every
+        // frame while a pane or the window's sidebar slides.
+        let columns = min(ui.layout, ui.capacity ?? ui.maxLayout)
+        panes(columns: columns)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(SwipeCatcher { leftward in
+                if leftward { ui.collapse(nav, shown: columns) } else { ui.expand(nav) }
+            })
+            .background(GeometryReader { geo in
+                Color.clear
+                    .onAppear { ui.capacity = capacity(width: geo.size.width) }
+                    .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
+            })
         .navigationTitle("Notes")
         .sheet(item: Binding(get: { editingLabel.map(LabelRef.init) }, set: { editingLabel = $0?.name })) { ref in
             LabelEditor(label: ref.name) { renamed in if ui.filter == .tag(ref.name) { ui.filter = .tag(renamed) } }
@@ -33,11 +38,8 @@ struct NotesView: View {
         .onReceive(NotificationCenter.default.publisher(for: .emptyNotesTrash)) { _ in confirmEmptyTrash = true }
     }
 
-    /// The panes that fit: the editor keeps at least 440 points; the tags column, then the list, give way first.
-    /// Columns shown at this width: 1 = editor, 2 = list and editor, 3 = tags, list and editor.
-    func shown(width: CGFloat) -> Int { min(ui.layout, capacity(width: width)) }
-
-    /// Columns there's room for at this width, whatever was chosen.
+    /// Columns there's room for at this width, whatever was chosen: the editor keeps at least 440 points;
+    /// the tags column, then the list, give way first. 1 = editor, 2 = list and editor, 3 = all three.
     func capacity(width: CGFloat) -> Int {
         let panel: CGFloat = ui.panel != nil && ui.selected != nil ? 250 : 0
         let list = width - panel - 300 >= 440
@@ -45,8 +47,7 @@ struct NotesView: View {
         return tags ? 3 : list ? 2 : 1
     }
 
-    func panes(width: CGFloat) -> some View {
-        let columns = shown(width: width)
+    func panes(columns: Int) -> some View {
         let showList = columns >= 2, showTags = columns >= 3
         // Hidden columns stay in place at zero width, so hiding and showing them slides smoothly.
         return HStack(spacing: 0) {
@@ -106,15 +107,19 @@ struct NotesView: View {
                 }
                 // One list with one identity per note, so a card moving between Pinned and Others
                 // is redrawn in its new place (two lists could leave a stale, still-selected copy).
+                let order = (pinned + others).map(\.id)
                 ForEach(listRows(pinned: pinned, others: others)) { r in
                     switch r {
                     case .header(let title): group(title)
-                    case .note(let n): row(n)
+                    case .note(let n): row(n, order: order)
                     }
                 }
                 if shown.isEmpty { Text(emptyText).foregroundStyle(.secondary).padding(.top, 20) }
             }
-            .padding(.leading, compactFilters ? Page.h : 16).padding(.trailing, 16).padding(.top, Page.top).padding(.bottom, 16)
+            .padding(.leading, compactFilters ? Page.h : 16).padding(.trailing, 16).padding(.top, Page.top).padding(.bottom, ui.picked.isEmpty ? 16 : 70)
+        }
+        .overlay(alignment: .bottom) {
+            if !ui.picked.isEmpty { NotesBatchBar(visible: shown.map(\.id)).padding(12) }
         }
     }
 
@@ -172,10 +177,105 @@ struct NotesView: View {
         Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 8).padding(.leading, 2)
     }
 
-    func row(_ n: Note) -> some View {
-        NoteCard(note: n, selected: ui.selected == n.id)
-            .onTapGesture { ui.open(n.id) }
-            .contextMenu { NoteActions(note: n) }
+    func row(_ n: Note, order: [Int64]) -> some View {
+        NoteCard(note: n, selected: ui.picked.isEmpty ? ui.selected == n.id : ui.picked.contains(n.id))
+            .onTapGesture { tap(n.id, order: order) }
+            .contextMenu {
+                if ui.picked.count > 1 && ui.picked.contains(n.id) { NotesBatchActions(ids: ui.picked) } else { NoteActions(note: n) }
+            }
+    }
+
+    /// Click opens a note; ⌘-click adds it to (or takes it out of) a selection, ⇧-click picks a run of notes.
+    func tap(_ id: Int64, order: [Int64]) {
+        let keys = NSEvent.modifierFlags
+        if keys.contains(.command) {
+            if ui.picked.isEmpty, let open = ui.selected, open != 0, order.contains(open) { ui.picked = [open] }
+            if ui.picked.contains(id) { ui.picked.remove(id) } else { ui.picked.insert(id) }
+            ui.anchor = id
+        } else if keys.contains(.shift), let a = ui.anchor ?? ui.selected, let i = order.firstIndex(of: a), let j = order.firstIndex(of: id) {
+            ui.picked = Set(order[min(i, j)...max(i, j)])
+        } else {
+            ui.picked = []; ui.anchor = id; ui.open(id)
+        }
+    }
+}
+
+/// What can be done to several notes at once (the bar under the list and the right-click menu).
+struct NotesBatchActions: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var ui: NotesUI
+    let ids: Set<Int64>
+    var notes: [Note] { ids.compactMap { store.note($0) } }
+
+    var body: some View {
+        let n = notes
+        if n.allSatisfy({ $0.trashedAt != nil }) {
+            Button("Restore \(count(n))") { done { n.forEach { store.restoreNote($0.id) } } }
+            Button("Delete \(count(n)) Forever…", role: .destructive) { deleteForever(n) }
+        } else {
+            if n.allSatisfy({ $0.archivedAt != nil }) {
+                Button("Unarchive \(count(n))") { done { n.forEach { store.unarchiveNote($0.id) } } }
+            } else {
+                Button("Archive \(count(n))") { done { n.filter { $0.archivedAt == nil }.forEach { store.archiveNote($0.id) } } }
+            }
+            Menu("Export \(count(n)) As") {
+                ForEach(NoteExport.Format.allCases) { f in Button(f.title + "…") { export(n, as: f) } }
+            }
+            Divider()
+            Button("Move \(count(n)) to Trash", role: .destructive) { done { n.forEach { store.trashNote($0.id) } } }
+        }
+    }
+
+    func count(_ n: [Note]) -> String { n.count == 1 ? "1 Note" : "\(n.count) Notes" }
+
+    /// Runs the action, closes the open note if it was one of them, and clears the selection.
+    func done(_ f: () -> Void) {
+        f()
+        if let open = ui.selected, ids.contains(open) { ui.close() }
+        ui.picked = []
+    }
+
+    func deleteForever(_ n: [Note]) {
+        let a = NSAlert()
+        a.messageText = "Delete \(n.count) note\(n.count == 1 ? "" : "s") forever?"
+        a.informativeText = "They'll be deleted here and on your phone. This can't be undone."
+        a.addButton(withTitle: "Delete"); a.addButton(withTitle: "Cancel")
+        a.buttons.first?.hasDestructiveAction = true
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        done { n.forEach { store.deleteNote($0.id) } }
+    }
+
+    /// Locked notes need Touch ID or the password once before their text leaves the app.
+    func export(_ n: [Note], as f: NoteExport.Format) {
+        let locked = n.filter { $0.locked && !ui.unlocked.contains($0.id) }
+        if locked.isEmpty { NoteExport.export(n, as: f, store: store); return }
+        Task {
+            guard await NoteLock.authenticate("export locked notes") else { return }
+            NoteExport.export(n, as: f, store: store)
+        }
+    }
+}
+
+/// Shown under the list while notes are picked.
+struct NotesBatchBar: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var ui: NotesUI
+    /// Notes in the list right now: picked notes that left it (archived, synced away) don't count.
+    let visible: [Int64]
+
+    var body: some View {
+        let ids = ui.picked.intersection(visible)
+        HStack(spacing: 10) {
+            Text("\(ids.count) selected").font(.system(size: 13, weight: .semibold))
+            Spacer()
+            Button("All") { ui.picked = Set(visible) }.buttonStyle(.borderless).disabled(ids.count == visible.count)
+            Menu("Actions") { NotesBatchActions(ids: ids) }
+                .menuStyle(.borderlessButton).fixedSize().disabled(ids.isEmpty)
+            Button { ui.picked = [] } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                .buttonStyle(.borderless).help("Done (Esc)").keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, 14).frame(height: 40)
+        .surface(Radius.inner)
     }
 }
 

@@ -303,3 +303,43 @@ func runBlockLayoutChecks() {
     check(frag("zulu").minX > 200 && frag("zulu").maxX <= 500, "table's second column is inside the view")
     for w in ["quoted", "call", "code", "after"] { check(frag(w).maxX <= 500.5, "\(w) fits the width") }
 }
+
+
+/// Paste (⌘V) from other apps and between notes, through the same path the Edit menu uses.
+@MainActor
+func runPasteChecks() {
+    let light = NoteStyle(dark: false)
+    let pb = NSPasteboard(name: NSPasteboard.Name("dayline-paste-\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    func paste(into html: String, at loc: Int) -> NoteTextView {
+        let d = NoteTextView.make(style: light); d.ownUndoManager = UndoManager(); d.load(html: html)
+        d.setSelectedRange(NSRange(location: loc, length: 0))
+        _ = d.readSelection(from: pb)
+        return d
+    }
+    func fonts(_ d: NoteTextView) -> Set<CGFloat> {
+        var out = Set<CGFloat>()
+        d.textStorage!.enumerateAttribute(.font, in: NSRange(location: 0, length: d.textStorage!.length)) { v, _, _ in out.insert((v as? NSFont)?.pointSize ?? 0) }
+        return out
+    }
+    // A web page: headings and lists become the note's own, its fonts, colours and spacing don't come along.
+    let web = "<meta charset='utf-8'><style>p{color:red}</style><h2 style='font-family: Helvetica; color: #fff'>Title</h2><p style='margin: 0 0 12px; color: red'>Para one with <b>bold</b> and <span style=\"font-weight: 700; font-size: 30px; color: white\">heavy</span>.</p><ul><li>x</li><li>y</li></ul><ol><li>n</li></ol>"
+    pb.clearContents(); pb.setString(web, forType: .html); pb.setString("Title", forType: .string)
+    var d = paste(into: "<p>Hello</p><p></p>", at: 6)
+    eq(d.html, "<p>Hello</p><p><span style=\"font-size: 21.0px;\"><b>Title</b></span></p><p>Para one with <b>bold</b> and <b>heavy</b>.</p><ul><li>x</li><li>y</li></ul><ol><li>n</li></ol>", "paste web HTML: structure kept, look dropped")
+    check(fonts(d).isSubset(of: [NoteStyle.bodySize, 21]), "paste web HTML: only the note's sizes")
+    // Mid-sentence, the first line takes the line's size (it was left at 21 pt but saved as body text).
+    d = paste(into: "<p>Hello world</p>", at: 6)
+    check(d.html.hasPrefix("<p>Hello <b>Title</b></p>") && fonts(d).isSubset(of: [NoteStyle.bodySize]), "paste heading mid-line: body size")
+    // Google Docs wraps everything in <b style="font-weight:normal">.
+    pb.clearContents(); pb.setString("<b style=\"font-weight:normal;\" id=\"docs-internal-guid-1\"><p dir=\"ltr\"><span style=\"font-size:11pt;font-family:Arial;color:#000000;font-weight:400\">Plain </span><span style=\"font-weight:700\">strong</span></p></b>", forType: .html)
+    eq(paste(into: "<p></p>", at: 0).html, "<p>Plain <b>strong</b></p>", "paste Google Docs: not all bold")
+    // RTF (TextEdit, Pages) through ⌘V: the note's font, not Georgia 14.
+    pb.clearContents()
+    let ext = NSAttributedString(string: "Title\nPara one.\n", attributes: [.font: NSFont(name: "Georgia", size: 14)!])
+    pb.setData(ext.rtf(from: NSRange(location: 0, length: ext.length)), forType: .rtf); pb.setString(ext.string, forType: .string)
+    d = paste(into: "<p>Hello world</p>", at: 6)
+    eq(d.html, "<p>Hello Title</p><p>Para one.</p><p>world</p>", "paste RTF with ⌘V: text kept")
+    eq(fonts(d), [NoteStyle.bodySize], "paste RTF with ⌘V: the note's font size")
+    check((d.textStorage!.attribute(.font, at: 7, effectiveRange: nil) as? NSFont)?.familyName != "Georgia", "paste RTF with ⌘V: the note's font")
+}

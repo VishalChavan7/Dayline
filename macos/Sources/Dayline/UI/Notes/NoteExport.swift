@@ -36,6 +36,28 @@ enum NoteExport {
         do { try write(n, as: f, to: url) } catch { NSAlert(error: error).runModal() }
     }
 
+    /// Several notes: asks for a folder, then writes one file per note (a number is added to repeated names).
+    static func export(_ notes: [Note], as f: Format, store: Store) {
+        if notes.count == 1 { export(notes[0], as: f, store: store); return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
+        panel.prompt = "Export"
+        panel.message = "Choose a folder for \(notes.count) notes."
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        var used = Set<String>()
+        do {
+            for n in notes {
+                let base = fileName(store, n)
+                var name = base, i = 2
+                while used.contains(name.lowercased()) || FileManager.default.fileExists(atPath: folder.appendingPathComponent(name + "." + f.ext).path) {
+                    name = "\(base) \(i)"; i += 1
+                }
+                used.insert(name.lowercased())
+                try write(n, as: f, to: folder.appendingPathComponent(name + "." + f.ext))
+            }
+        } catch { NSAlert(error: error).runModal() }
+    }
+
     static func write(_ n: Note, as f: Format, to url: URL) throws {
         switch f {
         case .markdown: try markdown(n).write(to: url, atomically: true, encoding: .utf8)

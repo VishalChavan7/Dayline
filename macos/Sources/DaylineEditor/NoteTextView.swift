@@ -31,6 +31,10 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
     public var ownUndoManager: UndoManager?
     public override var undoManager: UndoManager? { ownUndoManager ?? super.undoManager }
 
+    /// Off so a two-finger swipe over the text reaches the window (Notes folds its panes on it): with
+    /// AppKit's responsive scrolling the gesture's events go to the scroll view without passing the app.
+    public override class var isCompatibleWithResponsiveScrolling: Bool { false }
+
     public static func make(style: NoteStyle) -> NoteTextView {
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
@@ -978,9 +982,23 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
         return super.writeSelection(to: pboard, type: type)
     }
 
+    /// Paste (⌘V) and drops: AppKit reads RTF and HTML itself here, keeping the other app's fonts, sizes
+    /// and line spacing, so every paste goes through `readSelection(from:type:)` below instead.
+    public override func readSelection(from pboard: NSPasteboard) -> Bool {
+        // HTML before RTF: it carries headings and lists, which RTF from other apps doesn't.
+        let order: [NSPasteboard.PasteboardType] = [.daylineNote, .html, .rtfd, NSPasteboard.PasteboardType("com.apple.flat-rtfd"), .rtf, .string]
+        let available = pboard.types ?? []
+        if let t = order.first(where: available.contains) { return readSelection(from: pboard, type: t) }
+        return super.readSelection(from: pboard)
+    }
+
     public override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         if type == .daylineNote, let html = pboard.string(forType: .daylineNote) {
             pasteAttributed(NoteHTML.attributed(from: html, style: style), keepBlocks: true); return true
+        }
+        if type == .html, let html = pboard.string(forType: .html) {
+            // Headings and lists come across as the note's own; everything else takes the note's look.
+            pasteAttributed(NoteHTML.attributed(from: NoteHTML.foreign(html), style: style), keepBlocks: true); return true
         }
         if let a = Self.richText(pboard, type) {
             pasteAttributed(sanitize(a), keepBlocks: false); return true
@@ -996,7 +1014,6 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
         switch type {
         case .rtf: return NSAttributedString(rtf: data, documentAttributes: nil)
         case .rtfd, NSPasteboard.PasteboardType("com.apple.flat-rtfd"): return NSAttributedString(rtfd: data, documentAttributes: nil)
-        case .html: return NSAttributedString(html: data, documentAttributes: nil)
         default: return nil
         }
     }
@@ -1004,6 +1021,18 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
     func pasteAttributed(_ a: NSAttributedString, keepBlocks: Bool) {
         let r = selectedRange()
         let m = NSMutableAttributedString(attributedString: a)
+        if keepBlocks, m.length > 0, r.location > 0, ns.character(at: r.location - 1) != 0x0A {
+            // The first pasted line joins the line the caret is in, so it takes that line's size
+            // (a copied heading pasted mid-sentence stays bold, not 21 pt in a body line).
+            let nl = (m.string as NSString).range(of: "\n").location
+            let first = NSRange(location: 0, length: nl == NSNotFound ? m.length : nl + 1)   // with its line end
+            let base = (cleanTyping(typingAttributes)[.font] as? NSFont) ?? NoteStyle.font()
+            m.enumerateAttributes(in: first) { a, fr, _ in
+                guard a[.dlCode] == nil, let f = a[.font] as? NSFont, f.pointSize != base.pointSize else { return }
+                m.addAttribute(.font, value: NSFontManager.shared.convert(base, toHaveTrait: NSFontManager.shared.traits(of: f).intersection([.boldFontMask, .italicFontMask])), range: fr)
+            }
+            m.removeAttribute(.dlHeading, range: first)
+        }
         if !keepBlocks, m.length > 0 {
             // Pasted text takes the paragraph it lands in (inside a quote it becomes quote text).
             let ps = typingAttributes[.paragraphStyle] ?? NoteStyle.baseParagraph()

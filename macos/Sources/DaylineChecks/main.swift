@@ -251,7 +251,7 @@ let phoneNotes = #"{"app":"\#(BackupCodec.appId)","formatVersion":1,"notes":[{"i
 let pn = try BackupCodec.decode(Data(phoneNotes.utf8)).notes.first!
 check(pn.archivedAt == Date(epochMillis: 3) && pn.trashedAt == nil && pn.locked, "phone note states decode")
 
-MainActor.assumeIsolated { runBlockLayoutChecks(); runEditorChecks() }
+MainActor.assumeIsolated { runBlockLayoutChecks(); runEditorChecks(); runPasteChecks() }
 
 print(failures == 0 ? "All \(passed) checks passed." : "\(failures) failed, \(passed) passed.")
 exit(failures == 0 ? 0 : 1)

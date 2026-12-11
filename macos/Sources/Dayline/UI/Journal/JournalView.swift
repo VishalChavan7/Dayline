@@ -40,26 +40,26 @@ struct JournalView: View {
     @State private var bookmarkedOnly = false
 
     var body: some View {
-        GeometryReader { geo in
-            let columns = shown(width: geo.size.width)
-            HStack(spacing: 0) {
-                timeline(ui)
-                    .frame(width: 380)
-                    .slidingPane(width: 380, shown: columns >= 2)
-                JournalEditorHost(ui: ui, shownColumns: columns)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .background(SwipeCatcher { leftward in
-                if leftward { ui.collapse(services.nav, shown: columns) } else { ui.expand(services.nav) }
-            })
-            .onAppear { ui.capacity = capacity(width: geo.size.width) }
-            .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
+        // 2 = timeline and entry, 1 = the entry alone (chosen, or when the window is too narrow for both).
+        let columns = min(ui.layout, ui.capacity ?? ui.maxLayout)
+        HStack(spacing: 0) {
+            timeline(ui)
+                .frame(width: 380)
+                .slidingPane(width: 380, shown: columns >= 2)
+            JournalEditorHost(ui: ui, shownColumns: columns)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(SwipeCatcher { leftward in
+            if leftward { ui.collapse(services.nav, shown: columns) } else { ui.expand(services.nav) }
+        })
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { ui.capacity = capacity(width: geo.size.width) }
+                .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
+        })
         .navigationTitle("Journal")
     }
 
-    /// 2 = timeline and entry, 1 = the entry alone (chosen, or when the window is too narrow for both).
-    func shown(width: CGFloat) -> Int { min(ui.layout, capacity(width: width)) }
     /// Columns there's room for at this width.
     func capacity(width: CGFloat) -> Int { width - 380 >= 400 ? 2 : 1 }
 

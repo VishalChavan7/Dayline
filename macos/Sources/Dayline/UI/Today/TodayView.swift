@@ -194,17 +194,44 @@ struct CardTaskRows: View {
     let tasks: [TaskItem]
     var showDate = true
     var showSubtasks = false
+    /// Under HIGH, MEDIUM… headers, in one list with one identity per task: a task whose priority
+    /// changes moves to its new group instead of leaving a stale copy in the old one.
+    var byPriority = false
+
+    enum Row: Identifiable {
+        case header(Priority), task(TaskItem)
+        var id: String { switch self { case .header(let p): "h-" + p.rawValue; case .task(let t): "t-\(t.id)" } }
+    }
+
+    var rows: [Row] {
+        guard byPriority else { return tasks.map(Row.task) }
+        return Priority.allCases.reversed().flatMap { p -> [Row] in
+            let group = tasks.filter { $0.priority == p }
+            return group.isEmpty ? [] : [.header(p)] + group.map(Row.task)
+        }
+    }
 
     var body: some View {
-        ForEach(tasks) { t in
-            TaskRow(task: t, showDate: showDate)
-            if showSubtasks && !t.isCompleted {
-                ForEach(store.subtasks(of: t.id).filter { !$0.isDone }.prefix(3), id: \.id) { s in
-                    HStack(spacing: 10) {
-                        Button { store.setSubtaskDone(s.id, true) } label: { CheckCircle(done: false, color: t.priority.color, size: 15) }.buttonStyle(.plain)
-                        Text(s.title).font(.system(size: 12.5)).foregroundStyle(.secondary).lineLimit(1)
+        ForEach(rows) { r in
+            switch r {
+            case .header(let p):
+                HStack(spacing: 6) {
+                    Circle().fill(p.color).frame(width: 7, height: 7)
+                    Text(p.label.uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(p.color)
+                }
+                .padding(.leading, 10).padding(.top, 8).padding(.bottom, 2)
+            case .task(let t):
+                VStack(alignment: .leading, spacing: 0) {
+                    TaskRow(task: t, showDate: showDate)
+                    if showSubtasks && !t.isCompleted {
+                        ForEach(store.subtasks(of: t.id).filter { !$0.isDone }.prefix(3), id: \.id) { s in
+                            HStack(spacing: 10) {
+                                Button { store.setSubtaskDone(s.id, true) } label: { CheckCircle(done: false, color: t.priority.color, size: 15) }.buttonStyle(.plain)
+                                Text(s.title).font(.system(size: 12.5)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .padding(.leading, 42).padding(.vertical, 3)
+                        }
                     }
-                    .padding(.leading, 42).padding(.vertical, 3)
                 }
             }
         }
@@ -263,20 +290,8 @@ struct TodayTasksCard: View {
         } content: {
             if model.todayTasks.isEmpty {
                 InlineEmpty(text: model.completedToday.isEmpty ? "Nothing planned for today. Add a task or enjoy the calm." : "Everything planned for today is done.")
-            } else if store.groupTodayByPriority {
-                ForEach(Priority.allCases.reversed(), id: \.self) { p in
-                    let group = model.todayTasks.filter { $0.priority == p }
-                    if !group.isEmpty {
-                        HStack(spacing: 6) {
-                            Circle().fill(p.color).frame(width: 7, height: 7)
-                            Text(p.label.uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(p.color)
-                        }
-                        .padding(.leading, 10).padding(.top, 8).padding(.bottom, 2)
-                        CardTaskRows(tasks: group, showDate: false, showSubtasks: true)
-                    }
-                }
             } else {
-                CardTaskRows(tasks: model.todayTasks, showDate: false, showSubtasks: true)
+                CardTaskRows(tasks: model.todayTasks, showDate: false, showSubtasks: true, byPriority: store.groupTodayByPriority)
             }
             HStack(spacing: 4) {
                 TextAction(title: "Add to today", symbol: "plus") { services.create(.task) }
