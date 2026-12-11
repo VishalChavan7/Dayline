@@ -132,11 +132,9 @@ final class NotesUI: ObservableObject {
         let current = min(layout, shown ?? room)
         if nav.sidebar != .detailOnly {
             if viewMinX > 0 { sidebarWidth = viewMinX }   // the screen starts where the sidebar ends
-            let window = viewWidth + sidebarWidth
-            // The app's sidebar goes in one step and a copy of it, on the page's edge, slides away with the
-            // page (the sidebar's own animation stuttered on every screen, 50 ms and more a frame).
-            instantly { nav.sidebar = .detailOnly; self.pageWidth = window; self.sidebarCopy = self.sidebarWidth; self.sidebarCopyShown = true }
-            DispatchQueue.main.async { self.slide(page: window) { self.sidebarCopyShown = false } }
+            // Hiding uses the sidebar's own slide (its list keeps its width, see RootView), with the page
+            // held at the width it ends at; measured, that's smoother than the copy used to bring it back.
+            slide(page: viewWidth + sidebarWidth) { nav.sidebar = .detailOnly }
         } else if current > 1 {
             slide(page: viewWidth) { self.layout = current - 1 }
         }
@@ -150,7 +148,8 @@ final class NotesUI: ObservableObject {
         if current < room {
             slide(page: viewWidth) { self.layout = current + 1 }
         } else {
-            // A copy of the app's sidebar slides in on the page's edge; the real one takes its place at the end.
+            // A copy of the app's sidebar slides in on the page's edge and the real one takes its place at the
+            // end (the sidebar's own animation stalled for half a second here, then ran at 50 ms a frame).
             let page = viewWidth
             instantly { self.pageWidth = page; self.sidebarCopy = self.sidebarWidth }
             DispatchQueue.main.async { self.slide(page: page, change: { self.sidebarCopyShown = true }, done: { nav.sidebar = .all; self.sidebarCopyShown = false }) }
@@ -169,8 +168,7 @@ final class NotesUI: ObservableObject {
     var viewMinX: CGFloat = 0
     /// The app's sidebar width, learnt when it's hidden (its usual width until then).
     private var sidebarWidth: CGFloat = 211
-    /// A copy of the app's sidebar on the page's left edge (its width), on screen only while it slides in or
-    /// out. It stays in place, tucked off the edge, so a slide never has to build or drop its list (that
+    /// A copy of the app's sidebar on the page's left edge (its width), on screen only while it slides in. It stays in place, tucked off the edge, so a slide never has to build or drop its list (that
     /// cost 0.4 s at the start of a slide).
     @Published var sidebarCopy: CGFloat = 211
     @Published var sidebarCopyShown = false
