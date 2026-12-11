@@ -10,12 +10,15 @@ struct TaskInspector: View {
     let taskId: Int64
     @State private var draft: TaskDraft?
     @State private var pending: Task<Void, Never>?
-    @FocusState private var titleFocused: Bool
-    @Environment(\.scheme) private var scheme
 
     var body: some View {
         if let current = draft ?? store.draft(for: taskId) {
-            let binding = Binding<TaskDraft>(get: { draft ?? current }, set: { draft = $0; scheduleSave() })
+            // A write that changes nothing (clicking into the title sends one) must not redraw the panel: that
+            // reset the title's editor mid-click, so a double-click selected nothing and nothing was highlighted.
+            let binding = Binding<TaskDraft>(get: { draft ?? current }, set: { new in
+                guard new != (draft ?? current) else { return }
+                draft = new; scheduleSave()
+            })
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .top, spacing: 10) {
@@ -24,8 +27,6 @@ struct TaskInspector: View {
                         }.buttonStyle(.plain).padding(.top, 3)
                         TextField("Title", text: binding.task.title, axis: .vertical)
                             .font(.title3.weight(.semibold)).textFieldStyle(.plain)
-                            .focused($titleFocused)
-                            .onChange(of: titleFocused) { _, on in if on { strongSelection() } }
                     }
                     TaskForm(draft: binding, isNew: false)
                     Divider()
@@ -49,14 +50,6 @@ struct TaskInspector: View {
                 draft = fresh
             }
             .onDisappear { saveNow() }
-        }
-    }
-
-    /// The system's pale selection was hard to see on this panel, so the title's editor uses the theme colour.
-    func strongSelection() {
-        DispatchQueue.main.async {
-            guard let tv = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
-            tv.selectedTextAttributes[.backgroundColor] = NSColor(scheme.primary).withAlphaComponent(0.32)
         }
     }
 

@@ -133,9 +133,9 @@ final class NotesUI: ObservableObject {
         if nav.sidebar != .detailOnly {
             let window = (NSApp.keyWindow ?? NSApp.mainWindow)?.contentView?.bounds.width ?? viewWidth
             if window > viewWidth { sidebarWidth = window - viewWidth }
-            slide(editor: window - paneWidth(current)) { nav.sidebar = .detailOnly }
+            slide(page: window) { nav.sidebar = .detailOnly }
         } else if current > 1 {
-            slide(editor: viewWidth - paneWidth(current - 1)) { self.layout = current - 1 }
+            slide(page: viewWidth) { self.layout = current - 1 }
         }
     }
 
@@ -145,60 +145,64 @@ final class NotesUI: ObservableObject {
         let current = min(layout, room)
         guard current < room || nav.sidebar == .detailOnly else { return }
         if current < room {
-            slide(editor: viewWidth - paneWidth(current + 1)) { self.layout = current + 1 }
+            slide(page: viewWidth) { self.layout = current + 1 }
         } else {
-            slide(editor: viewWidth - sidebarWidth - paneWidth(current)) { nav.sidebar = .all }
+            slide(page: viewWidth - sidebarWidth) { nav.sidebar = .all }
         }
     }
 
-    // A slide must not resize the editor on every frame (laying out and redrawing a note 60 times a
-    // second made it stutter). So the editor takes its final width at the start and stays still,
-    // pinned to the right edge, while the panes slide in or out beside it; nothing moves at the end.
+    // A slide moves the screen as one page (see SlidingPage): it takes its new layout in one step and
+    // then slides into place, columns and note together. Resizing the note on every frame of a slide
+    // took 50–170 ms a frame, however short the note.
 
-    /// The editor column's width while panes slide (nil: it fills the space left). Kept out of NotesUI's
-    /// own changes, so holding and letting go of it redraws the editor column alone, not the whole screen.
-    let frozen = SlideWidth()
-    /// The screen's width, and the widths of the columns left of the editor (with their dividers),
-    /// leftmost first. Set by the view.
+    /// The page's width during a slide (nil: the screen's width). While the app's sidebar comes or goes
+    /// the screen changes width on every frame, so the page is held at the width it ends at.
+    @Published var pageWidth: CGFloat?
+    /// The screen's width. Set by the view.
     var viewWidth: CGFloat = 0
-    var paneWidths: [CGFloat] = []
     /// The app's sidebar width, learnt when it's hidden (its usual width until then).
     private var sidebarWidth: CGFloat = 211
     private var slides = 0
 
-    /// Width of the columns shown left of the editor when `columns` are shown.
-    private func paneWidth(_ columns: Int) -> CGFloat { paneWidths.suffix(max(0, columns - 1)).reduce(0, +) }
-
-    /// Runs the change as a slide with the editor column held at `editor` points wide, and lets it go
-    /// (to the same width, so nothing jumps) once the slide is over.
-    private func slide(editor: CGFloat, _ change: @escaping () -> Void) {
-        guard viewWidth > 0, editor > 0 else { withAnimation(Self.paneAnimation, change); return }
-        frozen.width = editor
+    private func slide(page: CGFloat, _ change: @escaping () -> Void) {
+        pageWidth = page > 0 ? page : nil
         slides += 1
         let mine = slides
         let release = { [weak self] in
-            guard let self, self.slides == mine, self.frozen.width != nil else { return }
+            guard let self, self.slides == mine, self.pageWidth != nil else { return }
             var t = Transaction(); t.disablesAnimations = true
-            withTransaction(t) { self.frozen.width = nil }
+            withTransaction(t) { self.pageWidth = nil }
         }
         withAnimation(Self.paneAnimation, completionCriteria: .removed, change) { release() }
         Task { @MainActor in try? await Task.sleep(for: .seconds(1)); release() }   // in case nothing animated
     }
 }
 
-/// The editor column's width while panes slide (see NotesUI.slide).
-final class SlideWidth: ObservableObject { @Published var width: CGFloat? }
-
-/// The editor column: held at the slide's width and pinned right while panes slide in or out beside it.
-struct SlidingEditor<Content: View>: View {
-    @ObservedObject var frozen: SlideWidth
-    @ViewBuilder var content: Content
-    var body: some View {
+/// Notes and Journal as one page: the columns and the note side by side, hidden columns tucked off the
+/// left edge. A change of columns lays the page out once and slides it into place, all of it together.
+struct SlidingPage: ViewModifier {
+    /// Width of the columns tucked off the left edge.
+    let hidden: CGFloat
+    let pageWidth: CGFloat?
+    @Environment(\.scheme) private var scheme
+    func body(content: Content) -> some View {
         content
-            .frame(width: frozen.width)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(width: pageWidth.map { $0 + hidden })
+            .padding(.leading, -hidden)
+            .transaction { $0.animation = nil }                   // the new layout, in one step,
+            .modifier(PageShift(hidden: hidden, target: hidden))  // then the page slides to it
+            .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
+            .background(scheme.card)
     }
+}
+
+/// Moves the page from where it was to where its layout now is; only the position animates.
+struct PageShift: ViewModifier, Animatable {
+    var hidden: CGFloat
+    let target: CGFloat
+    var animatableData: CGFloat { get { hidden } set { hidden = newValue } }
+    func body(content: Content) -> some View { content.offset(x: target - hidden) }
 }
 
 /// Touch ID or the Mac's password, for locked notes. Locking hides a note's text in Dayline; it isn't encryption.

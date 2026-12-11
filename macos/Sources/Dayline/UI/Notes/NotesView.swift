@@ -23,7 +23,7 @@ struct NotesView: View {
             })
             .background(GeometryReader { geo in
                 Color.clear
-                    .onAppear { ui.capacity = capacity(width: geo.size.width); ui.viewWidth = geo.size.width; ui.paneWidths = [201, 301] }
+                    .onAppear { ui.capacity = capacity(width: geo.size.width); ui.viewWidth = geo.size.width }
                     .onChange(of: geo.size.width) { _, w in ui.viewWidth = w }
                     .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
             })
@@ -50,32 +50,29 @@ struct NotesView: View {
 
     func panes(columns: Int) -> some View {
         let showList = columns >= 2, showTags = columns >= 3
-        // Hidden columns stay in place at zero width, so hiding and showing them slides smoothly.
         return HStack(spacing: 0) {
             NotesSidebar(editingLabel: $editingLabel).frame(width: 200)
                 .slidingPane(width: 200, shown: showTags)
             listPane(compactFilters: !showTags).frame(width: 300)
                 .slidingPane(width: 300, shown: showList)
-            SlidingEditor(frozen: ui.frozen) {
-                HStack(spacing: 0) {
-                    Group {
-                        if let id = ui.selected {
-                            NotePane(noteId: id, presetLabel: presetLabel, shownColumns: columns).id(ui.token)
-                        } else {
-                            EmptyState(art: .notebook, title: store.noteCount == 0 ? "Your notebook is empty" : "Pick a note",
-                                       message: "Write with headings, lists, tables and checklists. Add #tags (even #work/meetings) to keep things tidy — they sync with your phone.",
-                                       action: ("New Note", { ui.newNote() }))
-                        }
+            HStack(spacing: 0) {
+                Group {
+                    if let id = ui.selected {
+                        NotePane(noteId: id, presetLabel: presetLabel, shownColumns: columns).id(ui.token)
+                    } else {
+                        EmptyState(art: .notebook, title: store.noteCount == 0 ? "Your notebook is empty" : "Pick a note",
+                                   message: "Write with headings, lists, tables and checklists. Add #tags (even #work/meetings) to keep things tidy — they sync with your phone.",
+                                   action: ("New Note", { ui.newNote() }))
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if let panel = ui.panel, let id = ui.selected, id != 0, let n = store.note(id) {
-                        Divider()
-                        NoteInspector(note: n, panel: panel).frame(width: 250)
-                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let panel = ui.panel, let id = ui.selected, id != 0, let n = store.note(id) {
+                    Divider()
+                    NoteInspector(note: n, panel: panel).frame(width: 250)
                 }
             }
         }
-        .clipped()
+        .modifier(SlidingPage(hidden: (showTags ? 0 : 201) + (showList ? 0 : 301), pageWidth: ui.pageWidth))
     }
 
     var presetLabel: String? { if case .tag(let t) = ui.filter { return t }; return nil }
@@ -800,13 +797,12 @@ enum NotePage {
 }
 
 extension View {
-    /// A column that slides closed (to zero width, its content moving off to the left) and back
-    /// open, with a divider on its right. Hidden columns don't take clicks or keyboard focus.
+    /// A column of the sliding page (see SlidingPage), with a divider on its right. It keeps its width
+    /// when hidden (it's only moved off the edge), and then takes no clicks or keyboard focus.
     func slidingPane(width: CGFloat, shown: Bool) -> some View {
         self
-            .frame(width: shown ? width + 1 : 0, alignment: .trailing)
+            .frame(width: width + 1, alignment: .trailing)
             .overlay(alignment: .trailing) { Divider() }
-            .clipped()
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
             .disabled(!shown)
