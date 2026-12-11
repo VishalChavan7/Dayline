@@ -26,6 +26,7 @@ struct NotesView: View {
                     .onAppear { ui.capacity = capacity(width: geo.size.width) }
                     .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
             })
+            .modifier(SteadyWidth())
         .navigationTitle("Notes")
         .sheet(item: Binding(get: { editingLabel.map(LabelRef.init) }, set: { editingLabel = $0?.name })) { ref in
             LabelEditor(label: ref.name) { renamed in if ui.filter == .tag(ref.name) { ui.filter = .tag(renamed) } }

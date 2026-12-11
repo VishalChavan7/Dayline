@@ -159,6 +159,56 @@ struct SlidingPage: ViewModifier {
     }
 }
 
+/// Holds Notes or Journal at one width while the app's sidebar slides: the page moves with the
+/// sidebar's edge and is laid out once.
+struct SteadyWidth: ViewModifier {
+    @EnvironmentObject private var nav: Navigator
+    @Environment(\.scheme) private var scheme
+    @State private var width: CGFloat = 0
+    @State private var inset: CGFloat = 0            // the app sidebar's width, last seen open
+    @State private var pinned: CGFloat?
+    @State private var target: CGFloat = 0
+    func body(content: Content) -> some View {
+        PageBox {
+            content
+                .frame(width: pinned)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(scheme.card)                   // fills the column's new room until then
+                .clipped()
+                .background(GeometryReader { geo in
+                    Color.clear
+                        .onAppear { width = geo.size.width; inset = geo.frame(in: .global).minX }
+                        .onChange(of: geo.size.width) { _, w in
+                            width = w
+                            if pinned != nil, abs(w - target) < 2 { pinned = nil }
+                        }
+                        .onChange(of: geo.frame(in: .global).minX) { _, x in if pinned == nil, x > 0 { inset = x } }
+                })
+        }
+        .onChange(of: nav.sidebar) { old, new in
+            guard width > 0, inset > 0, (old == .detailOnly) != (new == .detailOnly) else { return }
+            target = new == .detailOnly ? width + inset : width - inset
+            pinned = width                             // the note is laid out again once the slide ends
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { pinned = nil }  // in case the width never lands on target
+        }
+    }
+}
+
+/// Takes the size it's offered and reports no alignment guides, so nothing above it measures the page.
+/// AppKit asks for the page's minimum size and alignments on every frame of a sidebar slide, and
+/// answering by walking the open note was most of each 80–170 ms frame.
+struct PageBox: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        if let w = proposal.width, let h = proposal.height { return CGSize(width: w, height: h) }
+        return subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+}
+
 /// Moves the page from where it was to where its layout now is; only the position animates.
 struct PageShift: ViewModifier, Animatable {
     var hidden: CGFloat

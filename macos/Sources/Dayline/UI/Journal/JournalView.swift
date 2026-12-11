@@ -58,6 +58,7 @@ struct JournalView: View {
                 .onAppear { ui.capacity = capacity(width: geo.size.width) }
                 .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
         })
+        .modifier(SteadyWidth())
         .navigationTitle("Journal")
     }
 
