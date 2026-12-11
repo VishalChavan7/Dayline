@@ -128,22 +128,55 @@ final class NotesUI: ObservableObject {
     func canExpand(_ nav: Navigator) -> Bool { min(layout, room) < room || nav.sidebar == .detailOnly }
 
     func collapse(_ nav: Navigator, shown: Int? = nil) {
-        EditorHub.shared.holdWidthWhileSliding()
-        withAnimation(Self.paneAnimation) {
-            if nav.sidebar != .detailOnly { nav.sidebar = .detailOnly; return }
-            let current = min(layout, shown ?? room)
-            if current > 1 { layout = current - 1 }
+        let current = min(layout, shown ?? room)
+        if nav.sidebar != .detailOnly {
+            let window = (NSApp.keyWindow ?? NSApp.mainWindow)?.contentView?.bounds.width ?? viewWidth
+            slide(freezing: max(0, window - viewWidth), columns: current) { nav.sidebar = .detailOnly }
+        } else if current > 1 {
+            slide(freezing: paneWidth(current) - paneWidth(current - 1), columns: current) { self.layout = current - 1 }
         }
     }
 
     /// Brings back the next pane that will actually appear: when the window has no room for another
     /// column, the app's sidebar comes back instead of a column that wouldn't show.
     func expand(_ nav: Navigator) {
-        EditorHub.shared.holdWidthWhileSliding()
-        withAnimation(Self.paneAnimation) {
-            let current = min(layout, room)
-            if current < room { layout = current + 1 } else if nav.sidebar == .detailOnly { nav.sidebar = .all }
+        let current = min(layout, room)
+        guard current < room || nav.sidebar == .detailOnly else { return }
+        slide(freezing: 0, columns: current) {
+            if current < self.room { self.layout = current + 1 } else { nav.sidebar = .all }
         }
+    }
+
+    // A slide must not resize the editor on every frame (laying out and redrawing a note 60 times a
+    // second made it stutter). For the slide, the editor column takes the wider of its old and new
+    // widths, panes move over it, and it settles to its real width once, at the end.
+
+    /// The editor column's width while panes slide (nil: it fills the space left).
+    @Published var frozenWidth: CGFloat?
+    /// The screen's width, and the widths of the columns left of the editor (with their dividers),
+    /// leftmost first. Set by the view.
+    var viewWidth: CGFloat = 0
+    var paneWidths: [CGFloat] = []
+    private var slides = 0
+
+    /// Width of the columns shown left of the editor when `columns` are shown.
+    private func paneWidth(_ columns: Int) -> CGFloat { paneWidths.suffix(max(0, columns - 1)).reduce(0, +) }
+
+    /// Runs the change as a slide with the editor column held at its widest (`extra` wider than now),
+    /// and lets it go once the slide has fully settled (a spring keeps moving a little past 0.32 s,
+    /// and resizing the editor on those last frames was what still stuttered).
+    private func slide(freezing extra: CGFloat, columns: Int, _ change: @escaping () -> Void) {
+        guard viewWidth > 0 else { withAnimation(Self.paneAnimation, change); return }
+        frozenWidth = viewWidth - paneWidth(columns) + extra
+        slides += 1
+        let mine = slides
+        let release = { [weak self] in
+            guard let self, self.slides == mine, self.frozenWidth != nil else { return }
+            var t = Transaction(); t.disablesAnimations = true
+            withTransaction(t) { self.frozenWidth = nil }
+        }
+        withAnimation(Self.paneAnimation, completionCriteria: .removed, change) { release() }
+        Task { @MainActor in try? await Task.sleep(for: .seconds(1)); release() }   // in case nothing animated
     }
 }
 

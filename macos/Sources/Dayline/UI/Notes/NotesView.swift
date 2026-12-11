@@ -23,7 +23,8 @@ struct NotesView: View {
             })
             .background(GeometryReader { geo in
                 Color.clear
-                    .onAppear { ui.capacity = capacity(width: geo.size.width) }
+                    .onAppear { ui.capacity = capacity(width: geo.size.width); ui.viewWidth = geo.size.width; ui.paneWidths = [201, 301] }
+                    .onChange(of: geo.size.width) { _, w in ui.viewWidth = w }
                     .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
             })
         .navigationTitle("Notes")
@@ -71,7 +72,10 @@ struct NotesView: View {
                     NoteInspector(note: n, panel: panel).frame(width: 250)
                 }
             }
+            .frame(width: ui.frozenWidth)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .clipped()
     }
 
     var presetLabel: String? { if case .tag(let t) = ui.filter { return t }; return nil }

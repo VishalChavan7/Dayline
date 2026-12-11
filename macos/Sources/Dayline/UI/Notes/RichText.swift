@@ -9,22 +9,6 @@ final class EditorHub {
     static let shared = EditorHub()
     weak var current: NoteTextView?
 
-    /// While panes slide, the open note keeps its line width and reflows once at the end:
-    /// reflowing a long note on every frame of the slide made it stutter.
-    private var slides = 0
-    func holdWidthWhileSliding() {
-        guard let tv = current, let c = tv.textContainer else { return }
-        c.widthTracksTextView = false
-        slides += 1
-        let mine = slides
-        Task { @MainActor [weak tv] in
-            try? await Task.sleep(for: .milliseconds(380))   // the slide is 0.32 s
-            guard self.slides == mine, let tv, let c = tv.textContainer else { return }
-            c.widthTracksTextView = true
-            c.size = NSSize(width: tv.bounds.width, height: c.size.height)   // no padding or side inset
-        }
-    }
-
     /// Runs a command on the open editor. Character formatting only applies while you're typing in the note.
     func run(needsFocus: Bool = false, _ f: (NoteTextView) -> Void) {
         guard let tv = current, tv.isEditable else { NSSound.beep(); return }

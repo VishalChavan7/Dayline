@@ -48,13 +48,17 @@ struct JournalView: View {
                 .slidingPane(width: 380, shown: columns >= 2)
             JournalEditorHost(ui: ui, shownColumns: columns)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: ui.frozenWidth)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .clipped()
         .background(SwipeCatcher { leftward in
             if leftward { ui.collapse(services.nav, shown: columns) } else { ui.expand(services.nav) }
         })
         .background(GeometryReader { geo in
             Color.clear
-                .onAppear { ui.capacity = capacity(width: geo.size.width) }
+                .onAppear { ui.capacity = capacity(width: geo.size.width); ui.viewWidth = geo.size.width; ui.paneWidths = [381] }
+                .onChange(of: geo.size.width) { _, w in ui.viewWidth = w }
                 .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
         })
         .navigationTitle("Journal")
