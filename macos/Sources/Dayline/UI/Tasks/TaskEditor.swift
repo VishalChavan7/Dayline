@@ -21,10 +21,12 @@ struct TaskInspector: View {
             })
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    HStack(alignment: .top, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Button { saveNow(); store.setCompleted(taskId, !current.task.isCompleted) } label: {
                             CheckCircle(done: current.task.isCompleted, color: current.task.priority.color, size: 22)
-                        }.buttonStyle(.plain).padding(.top, 3)
+                        }.buttonStyle(.plain)
+                            // The circle's middle on the middle of the title's capitals (it sat a few points low).
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.titleCapHeight / 2 }
                         TextField("Title", text: binding.task.title, axis: .vertical)
                             .font(.title3.weight(.semibold)).textFieldStyle(.plain)
                     }
@@ -52,6 +54,8 @@ struct TaskInspector: View {
             .onDisappear { saveNow() }
         }
     }
+
+    static let titleCapHeight = NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .title3).pointSize, weight: .semibold).capHeight
 
     func scheduleSave() {
         pending?.cancel()

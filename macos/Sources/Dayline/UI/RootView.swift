@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import DaylineCore
 
 /// The same places as the phone: the four main tabs, then everything from its More page.
@@ -65,7 +66,12 @@ struct RootView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $nav.sidebar) {
+            // While the sidebar opens or closes, its list keeps its full width and slides with the column's
+            // edge (laying the list out again at every width in between is what made the slide stutter).
             Sidebar()
+                .frame(minWidth: 210)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .clipped()
                 .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
         } detail: {
             ZStack(alignment: .bottom) {
@@ -286,4 +292,23 @@ struct NoticeBar: View {
         .background(RoundedRectangle(cornerRadius: Radius.inner, style: .continuous).fill(Color(hex: 0x2F3033)))
         .padding(.bottom, 18)
     }
+}
+
+/// The app's sidebar as Notes slides it in or out with its page (see NotesUI.collapse): the same list
+/// (it brings its own search field) on the sidebar's material.
+struct SidebarCopy: View {
+    var body: some View {
+        Sidebar().allowsHitTesting(false).accessibilityHidden(true)
+            .offset(y: -9)   // the real list sits this much higher, under the window's toolbar
+            .background(SidebarMaterial())
+    }
+}
+
+private struct SidebarMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .sidebar; v.blendingMode = .behindWindow; v.state = .followsWindowActiveState
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
 }

@@ -131,9 +131,12 @@ final class NotesUI: ObservableObject {
     func collapse(_ nav: Navigator, shown: Int? = nil) {
         let current = min(layout, shown ?? room)
         if nav.sidebar != .detailOnly {
-            let window = (NSApp.keyWindow ?? NSApp.mainWindow)?.contentView?.bounds.width ?? viewWidth
-            if window > viewWidth { sidebarWidth = window - viewWidth }
-            slide(page: window) { nav.sidebar = .detailOnly }
+            if viewMinX > 0 { sidebarWidth = viewMinX }   // the screen starts where the sidebar ends
+            let window = viewWidth + sidebarWidth
+            // The app's sidebar goes in one step and a copy of it, on the page's edge, slides away with the
+            // page (the sidebar's own animation stuttered on every screen, 50 ms and more a frame).
+            instantly { nav.sidebar = .detailOnly; self.pageWidth = window; self.sidebarCopy = self.sidebarWidth; self.sidebarCopyShown = true }
+            DispatchQueue.main.async { self.slide(page: window) { self.sidebarCopyShown = false } }
         } else if current > 1 {
             slide(page: viewWidth) { self.layout = current - 1 }
         }
@@ -147,7 +150,10 @@ final class NotesUI: ObservableObject {
         if current < room {
             slide(page: viewWidth) { self.layout = current + 1 }
         } else {
-            slide(page: viewWidth - sidebarWidth) { nav.sidebar = .all }
+            // A copy of the app's sidebar slides in on the page's edge; the real one takes its place at the end.
+            let page = viewWidth
+            instantly { self.pageWidth = page; self.sidebarCopy = self.sidebarWidth }
+            DispatchQueue.main.async { self.slide(page: page, change: { self.sidebarCopyShown = true }, done: { nav.sidebar = .all; self.sidebarCopyShown = false }) }
         }
     }
 
@@ -158,23 +164,34 @@ final class NotesUI: ObservableObject {
     /// The page's width during a slide (nil: the screen's width). While the app's sidebar comes or goes
     /// the screen changes width on every frame, so the page is held at the width it ends at.
     @Published var pageWidth: CGFloat?
-    /// The screen's width. Set by the view.
+    /// The screen's width, and where it starts in the window. Set by the view.
     var viewWidth: CGFloat = 0
+    var viewMinX: CGFloat = 0
     /// The app's sidebar width, learnt when it's hidden (its usual width until then).
     private var sidebarWidth: CGFloat = 211
+    /// A copy of the app's sidebar on the page's left edge (its width), on screen only while it slides in or
+    /// out. It stays in place, tucked off the edge, so a slide never has to build or drop its list (that
+    /// cost 0.4 s at the start of a slide).
+    @Published var sidebarCopy: CGFloat = 211
+    @Published var sidebarCopyShown = false
     private var slides = 0
 
-    private func slide(page: CGFloat, _ change: @escaping () -> Void) {
+    private func slide(page: CGFloat, change: @escaping () -> Void, done: (() -> Void)? = nil) {
         pageWidth = page > 0 ? page : nil
         slides += 1
         let mine = slides
         let release = { [weak self] in
             guard let self, self.slides == mine, self.pageWidth != nil else { return }
-            var t = Transaction(); t.disablesAnimations = true
-            withTransaction(t) { self.pageWidth = nil }
+            self.instantly { done?(); self.pageWidth = nil }
         }
         withAnimation(Self.paneAnimation, completionCriteria: .removed, change) { release() }
         Task { @MainActor in try? await Task.sleep(for: .seconds(1)); release() }   // in case nothing animated
+    }
+    private func slide(page: CGFloat, _ change: @escaping () -> Void) { slide(page: page, change: change) }
+
+    private func instantly(_ change: () -> Void) {
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t, change)
     }
 }
 
@@ -183,14 +200,18 @@ final class NotesUI: ObservableObject {
 struct SlidingPage: ViewModifier {
     /// Width of the columns tucked off the left edge.
     let hidden: CGFloat
-    let pageWidth: CGFloat?
+    @ObservedObject var ui: NotesUI
     @Environment(\.scheme) private var scheme
     func body(content: Content) -> some View {
-        content
-            .frame(width: pageWidth.map { $0 + hidden })
-            .padding(.leading, -hidden)
+        let tucked = hidden + (ui.sidebarCopyShown ? 0 : ui.sidebarCopy)
+        HStack(spacing: 0) {
+            SidebarCopy().frame(width: ui.sidebarCopy)
+            content
+        }
+            .frame(width: ui.pageWidth.map { $0 + tucked })
+            .padding(.leading, -tucked)
             .transaction { $0.animation = nil }                   // the new layout, in one step,
-            .modifier(PageShift(hidden: hidden, target: hidden))  // then the page slides to it
+            .modifier(PageShift(hidden: tucked, target: tucked))  // then the page slides to it
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
             .background(scheme.card)

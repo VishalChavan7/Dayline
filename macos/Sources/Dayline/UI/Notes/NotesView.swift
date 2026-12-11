@@ -25,6 +25,7 @@ struct NotesView: View {
                 Color.clear
                     .onAppear { ui.capacity = capacity(width: geo.size.width); ui.viewWidth = geo.size.width }
                     .onChange(of: geo.size.width) { _, w in ui.viewWidth = w }
+                    .onChange(of: geo.frame(in: .global).minX, initial: true) { _, x in ui.viewMinX = x }
                     .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
             })
         .navigationTitle("Notes")
@@ -72,7 +73,7 @@ struct NotesView: View {
                 }
             }
         }
-        .modifier(SlidingPage(hidden: (showTags ? 0 : 201) + (showList ? 0 : 301), pageWidth: ui.pageWidth))
+        .modifier(SlidingPage(hidden: (showTags ? 0 : 201) + (showList ? 0 : 301), ui: ui))
     }
 
     var presetLabel: String? { if case .tag(let t) = ui.filter { return t }; return nil }

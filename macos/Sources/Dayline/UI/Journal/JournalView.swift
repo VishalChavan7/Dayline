@@ -49,7 +49,7 @@ struct JournalView: View {
             JournalEditorHost(ui: ui, shownColumns: columns)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .modifier(SlidingPage(hidden: columns >= 2 ? 0 : 381, pageWidth: ui.pageWidth))
+        .modifier(SlidingPage(hidden: columns >= 2 ? 0 : 381, ui: ui))
         .background(SwipeCatcher { leftward in
             if leftward { ui.collapse(services.nav, shown: columns) } else { ui.expand(services.nav) }
         })
@@ -57,6 +57,7 @@ struct JournalView: View {
             Color.clear
                 .onAppear { ui.capacity = capacity(width: geo.size.width); ui.viewWidth = geo.size.width }
                 .onChange(of: geo.size.width) { _, w in ui.viewWidth = w }
+                .onChange(of: geo.frame(in: .global).minX, initial: true) { _, x in ui.viewMinX = x }
                 .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
         })
         .navigationTitle("Journal")
