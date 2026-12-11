@@ -131,7 +131,7 @@ public enum NoteHTML {
             if !kept.isEmpty { out += " style=\"" + kept.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "; ") + "\"" }
             last = m.range.location + m.range.length
         }
-        return listItemsWithoutParagraphs(withoutWrappers(blocksWithoutGaps(out + ns.substring(from: last))))
+        return gapsBetweenBlocks(listItemsWithoutParagraphs(withoutWrappers(blocksWithoutGaps(out + ns.substring(from: last)))))
     }
 
     static let blockTags = "p|div|ul|ol|li|h[1-6]|table|thead|tbody|tfoot|tr|td|th|blockquote|hr|br"   // not pre: a code block keeps its spaces
@@ -154,6 +154,16 @@ public enum NoteHTML {
                 .replacingOccurrences(of: "(</(?:\(blocks))>)</div>", with: "$1", options: [.regularExpression, .caseInsensitive])
         }
         return s
+    }
+
+    /// Web pages and chat apps space paragraphs apart with margins, which a note doesn't have: pasted, the
+    /// paragraphs (and question-and-answer pairs) ran together. Where the source showed a gap between two
+    /// blocks, the note gets one empty line; empty lines the source already had aren't doubled.
+    static func gapsBetweenBlocks(_ html: String) -> String {
+        let blocks = "p|h[1-6]|ul|ol|table|blockquote|pre"
+        return html
+            .replacingOccurrences(of: "(</(?:\(blocks))>)(?=<(?:\(blocks))\\b)", with: "$1<p></p>", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "(?:<p\\b[^>]*>\\s*(?:<br\\s*/?>)?\\s*</p>){2,}", with: "<p></p>", options: [.regularExpression, .caseInsensitive])
     }
 
     /// Chat apps (Claude, ChatGPT) copy each list item as <li><p>…</p></li>. The note's lists hold the text

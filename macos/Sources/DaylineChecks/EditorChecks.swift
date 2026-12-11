@@ -326,7 +326,7 @@ func runPasteChecks() {
     let web = "<meta charset='utf-8'><style>p{color:red}</style><h2 style='font-family: Helvetica; color: #fff'>Title</h2><p style='margin: 0 0 12px; color: red'>Para one with <b>bold</b> and <span style=\"font-weight: 700; font-size: 30px; color: white\">heavy</span>.</p><ul><li>x</li><li>y</li></ul><ol><li>n</li></ol>"
     pb.clearContents(); pb.setString(web, forType: .html); pb.setString("Title", forType: .string)
     var d = paste(into: "<p>Hello</p><p></p>", at: 6)
-    eq(d.html, "<p>Hello</p><p><span style=\"font-size: 21.0px;\"><b>Title</b></span></p><p>Para one with <b>bold</b> and <b>heavy</b>.</p><ul><li>x</li><li>y</li></ul><ol><li>n</li></ol>", "paste web HTML: structure kept, look dropped")
+    eq(d.html, "<p>Hello</p><p><span style=\"font-size: 21.0px;\"><b>Title</b></span></p><br><p>Para one with <b>bold</b> and <b>heavy</b>.</p><br><ul><li>x</li><li>y</li></ul><br><ol><li>n</li></ol>", "paste web HTML: structure kept, look dropped, one empty line between blocks")
     check(fonts(d).isSubset(of: [NoteStyle.bodySize, 21]), "paste web HTML: only the note's sizes")
     // Mid-sentence, the first line takes the line's size (it was left at 21 pt but saved as body text).
     d = paste(into: "<p>Hello world</p>", at: 6)
@@ -350,6 +350,10 @@ func runPasteChecks() {
     check(d.html.hasPrefix("<p>Intro line.</p>"), "paste chat answer: no empty line before it")
     check(d.html.contains("<ul><li><b>First</b> point</li><li>Second point<ul><li>Nested</li></ul></li></ul>"), "paste chat answer: list items keep their text")
     check(d.html.contains("<ol><li>One<br>more</li><li>Two</li></ol>"), "paste chat answer: two paragraphs in an item, two lines")
-    check(d.html.contains("<p>After <b>list</b> and <i>a</i> <b>space</b>.</p><table><tr><th>A</th><th>B</th></tr><tr><td>x</td><td>y</td></tr></table>"), "paste chat answer: text and table, no stray lines")
+    check(d.html.contains("<p>After <b>list</b> and <i>a</i> <b>space</b>.</p><br><table><tr><th>A</th><th>B</th></tr><tr><td>x</td><td>y</td></tr></table>"), "paste chat answer: text and table, one empty line between")
+    check(!d.html.contains("<br><br>"), "paste chat answer: never two empty lines in a row")
+    // Questions and answers as paragraphs, some already with an empty paragraph between: one empty line each.
+    pb.clearContents(); pb.setString("<p><b>Q1</b> Why?</p><p>Because.</p><p><br></p><p><b>Q2</b> How?</p><p>Like this.</p>", forType: .html); pb.setString("plain", forType: .string)
+    eq(paste(into: "<p></p>", at: 0).html.hasPrefix("<p><b>Q1</b> Why?</p><br><p>Because.</p><br><p><b>Q2</b> How?</p><br><p>Like this.</p>"), true, "paste paragraphs: one empty line between each")
     check(d.string.contains("  indented"), "paste chat answer: code keeps its spaces")
 }
