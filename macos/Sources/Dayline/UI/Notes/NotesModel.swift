@@ -112,9 +112,9 @@ final class NotesUI: ObservableObject {
 
     func togglePanel(_ p: NotePanel) { panel = panel == p ? nil : p }
 
-    // MARK: Collapsing panes (swipe right to left, or the ‹‹ button), step by step:
-    // the app's sidebar, then the tags column, then the list, until only the editor is left.
-    // Swiping left to right (or ››) brings them back in the opposite order.
+    // MARK: Collapsing panes (swipe right to left, or the ‹‹ button), step by step: the tags column, then
+    // the list, until only the editor is left. Swiping left to right (or ››) brings them back. The app's
+    // sidebar isn't part of it: it has its own button, as on every other page.
 
     /// How many columns the window has room for right now (nil: all of them). Set by the view.
     @Published var capacity: Int?
@@ -125,71 +125,19 @@ final class NotesUI: ObservableObject {
     static let paneAnimation = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.42)
 
     /// `shown`: how many columns fit right now (a narrow window may already hide some).
-    func canCollapse(_ nav: Navigator, shown: Int? = nil) -> Bool { nav.sidebar != .detailOnly || min(layout, shown ?? room) > 1 }
-    func canExpand(_ nav: Navigator) -> Bool { min(layout, room) < room || nav.sidebar == .detailOnly }
+    func canCollapse(shown: Int? = nil) -> Bool { min(layout, shown ?? room) > 1 }
+    func canExpand() -> Bool { min(layout, room) < room }
 
-    func collapse(_ nav: Navigator, shown: Int? = nil) {
+    func collapse(shown: Int? = nil) {
         let current = min(layout, shown ?? room)
-        if nav.sidebar != .detailOnly {
-            if viewMinX > 0 { sidebarWidth = viewMinX }   // the screen starts where the sidebar ends
-            // Hiding uses the sidebar's own slide (its list keeps its width, see RootView), with the page
-            // held at the width it ends at; measured, that's smoother than the copy used to bring it back.
-            slide(page: viewWidth + sidebarWidth) { nav.sidebar = .detailOnly }
-        } else if current > 1 {
-            slide(page: viewWidth) { self.layout = current - 1 }
-        }
+        guard current > 1 else { return }
+        withAnimation(Self.paneAnimation) { layout = current - 1 }
     }
 
-    /// Brings back the next pane that will actually appear: when the window has no room for another
-    /// column, the app's sidebar comes back instead of a column that wouldn't show.
-    func expand(_ nav: Navigator) {
+    func expand() {
         let current = min(layout, room)
-        guard current < room || nav.sidebar == .detailOnly else { return }
-        if current < room {
-            slide(page: viewWidth) { self.layout = current + 1 }
-        } else {
-            // A copy of the app's sidebar slides in on the page's edge and the real one takes its place at the
-            // end (the sidebar's own animation stalled for half a second here, then ran at 50 ms a frame).
-            let page = viewWidth
-            instantly { self.pageWidth = page; self.sidebarCopy = self.sidebarWidth }
-            DispatchQueue.main.async { self.slide(page: page, change: { self.sidebarCopyShown = true }, done: { nav.sidebar = .all; self.sidebarCopyShown = false }) }
-        }
-    }
-
-    // A slide moves the screen as one page (see SlidingPage): it takes its new layout in one step and
-    // then slides into place, columns and note together. Resizing the note on every frame of a slide
-    // took 50–170 ms a frame, however short the note.
-
-    /// The page's width during a slide (nil: the screen's width). While the app's sidebar comes or goes
-    /// the screen changes width on every frame, so the page is held at the width it ends at.
-    @Published var pageWidth: CGFloat?
-    /// The screen's width, and where it starts in the window. Set by the view.
-    var viewWidth: CGFloat = 0
-    var viewMinX: CGFloat = 0
-    /// The app's sidebar width, learnt when it's hidden (its usual width until then).
-    private var sidebarWidth: CGFloat = 211
-    /// A copy of the app's sidebar on the page's left edge (its width), on screen only while it slides in. It stays in place, tucked off the edge, so a slide never has to build or drop its list (that
-    /// cost 0.4 s at the start of a slide).
-    @Published var sidebarCopy: CGFloat = 211
-    @Published var sidebarCopyShown = false
-    private var slides = 0
-
-    private func slide(page: CGFloat, change: @escaping () -> Void, done: (() -> Void)? = nil) {
-        pageWidth = page > 0 ? page : nil
-        slides += 1
-        let mine = slides
-        let release = { [weak self] in
-            guard let self, self.slides == mine, self.pageWidth != nil else { return }
-            self.instantly { done?(); self.pageWidth = nil }
-        }
-        withAnimation(Self.paneAnimation, completionCriteria: .removed, change) { release() }
-        Task { @MainActor in try? await Task.sleep(for: .seconds(1)); release() }   // in case nothing animated
-    }
-    private func slide(page: CGFloat, _ change: @escaping () -> Void) { slide(page: page, change: change) }
-
-    private func instantly(_ change: () -> Void) {
-        var t = Transaction(); t.disablesAnimations = true
-        withTransaction(t, change)
+        guard current < room else { return }
+        withAnimation(Self.paneAnimation) { layout = current + 1 }
     }
 }
 
@@ -198,18 +146,13 @@ final class NotesUI: ObservableObject {
 struct SlidingPage: ViewModifier {
     /// Width of the columns tucked off the left edge.
     let hidden: CGFloat
-    @ObservedObject var ui: NotesUI
     @Environment(\.scheme) private var scheme
     func body(content: Content) -> some View {
-        let tucked = hidden + (ui.sidebarCopyShown ? 0 : ui.sidebarCopy)
-        HStack(spacing: 0) {
-            SidebarCopy().frame(width: ui.sidebarCopy)
-            content
-        }
-            .frame(width: ui.pageWidth.map { $0 + tucked })
-            .padding(.leading, -tucked)
+        // Resizing the note on every frame of a slide took 50–170 ms a frame, however short the note.
+        content
+            .padding(.leading, -hidden)
             .transaction { $0.animation = nil }                   // the new layout, in one step,
-            .modifier(PageShift(hidden: tucked, target: tucked))  // then the page slides to it
+            .modifier(PageShift(hidden: hidden, target: hidden))  // then the page slides to it
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
             .background(scheme.card)

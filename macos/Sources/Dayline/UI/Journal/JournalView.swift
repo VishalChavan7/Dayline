@@ -49,15 +49,13 @@ struct JournalView: View {
             JournalEditorHost(ui: ui, shownColumns: columns)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .modifier(SlidingPage(hidden: columns >= 2 ? 0 : 381, ui: ui))
+        .modifier(SlidingPage(hidden: columns >= 2 ? 0 : 381))
         .background(SwipeCatcher { leftward in
-            if leftward { ui.collapse(services.nav, shown: columns) } else { ui.expand(services.nav) }
+            if leftward { ui.collapse(shown: columns) } else { ui.expand() }
         })
         .background(GeometryReader { geo in
             Color.clear
-                .onAppear { ui.capacity = capacity(width: geo.size.width); ui.viewWidth = geo.size.width }
-                .onChange(of: geo.size.width) { _, w in ui.viewWidth = w }
-                .onChange(of: geo.frame(in: .global).minX, initial: true) { _, x in ui.viewMinX = x }
+                .onAppear { ui.capacity = capacity(width: geo.size.width) }
                 .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
         })
         .navigationTitle("Journal")

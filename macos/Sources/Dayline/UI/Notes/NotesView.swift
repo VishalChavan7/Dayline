@@ -19,13 +19,11 @@ struct NotesView: View {
         panes(columns: columns)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(SwipeCatcher { leftward in
-                if leftward { ui.collapse(nav, shown: columns) } else { ui.expand(nav) }
+                if leftward { ui.collapse(shown: columns) } else { ui.expand() }
             })
             .background(GeometryReader { geo in
                 Color.clear
-                    .onAppear { ui.capacity = capacity(width: geo.size.width); ui.viewWidth = geo.size.width }
-                    .onChange(of: geo.size.width) { _, w in ui.viewWidth = w }
-                    .onChange(of: geo.frame(in: .global).minX, initial: true) { _, x in ui.viewMinX = x }
+                    .onAppear { ui.capacity = capacity(width: geo.size.width) }
                     .onChange(of: capacity(width: geo.size.width)) { _, c in ui.capacity = c }
             })
         .navigationTitle("Notes")
@@ -73,7 +71,7 @@ struct NotesView: View {
                 }
             }
         }
-        .modifier(SlidingPage(hidden: (showTags ? 0 : 201) + (showList ? 0 : 301), ui: ui))
+        .modifier(SlidingPage(hidden: (showTags ? 0 : 201) + (showList ? 0 : 301)))
     }
 
     var presetLabel: String? { if case .tag(let t) = ui.filter { return t }; return nil }
@@ -817,10 +815,10 @@ struct PaneButtons: View {
     var shown: Int?
     var body: some View {
         HStack(spacing: 2) {
-            Button { ui.collapse(nav, shown: shown) } label: { Image(systemName: "chevron.left.2").frame(width: 22, height: 22).contentShape(Rectangle()) }
-                .help("Hide a pane (swipe left with two fingers)").disabled(!ui.canCollapse(nav, shown: shown))
-            Button { ui.expand(nav) } label: { Image(systemName: "chevron.right.2").frame(width: 22, height: 22).contentShape(Rectangle()) }
-                .help("Show a pane (swipe right with two fingers)").disabled(!ui.canExpand(nav))
+            Button { ui.collapse(shown: shown) } label: { Image(systemName: "chevron.left.2").frame(width: 22, height: 22).contentShape(Rectangle()) }
+                .help("Hide a pane (swipe left with two fingers)").disabled(!ui.canCollapse(shown: shown))
+            Button { ui.expand() } label: { Image(systemName: "chevron.right.2").frame(width: 22, height: 22).contentShape(Rectangle()) }
+                .help("Show a pane (swipe right with two fingers)").disabled(!ui.canExpand())
         }
         .buttonStyle(.borderless)
         .font(.system(size: 11, weight: .semibold))

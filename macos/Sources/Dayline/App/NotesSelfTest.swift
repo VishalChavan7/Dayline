@@ -208,34 +208,32 @@ enum NotesSelfTest {
         expect(store.note(a) == viewed, "viewing a note doesn't save it")
         ui.close()
 
-        // Collapsing panes: the app's sidebar, then tags, then the list; expanding brings them back in reverse.
+        // Collapsing panes: tags, then the list; expanding brings them back in reverse. The app's sidebar
+        // isn't part of it.
         let panes = NotesUI(layoutKey: "selftest.notesLayout", maxLayout: 3), nav = Navigator()
         panes.layout = 3; nav.sidebar = .all
-        var steps: [String] = []
-        func state() -> String { "\(nav.sidebar == .detailOnly ? "-" : "S")\(panes.layout)" }
-        for _ in 0..<4 { panes.collapse(nav); steps.append(state()) }
-        expect(!panes.canCollapse(nav), "nothing left to hide")
-        for _ in 0..<4 { panes.expand(nav); steps.append(state()) }
-        expect(!panes.canExpand(nav), "everything shown again")
-        expect(steps == ["-3", "-2", "-1", "-1", "-2", "-3", "S3", "S3"], "collapse and expand order (\(steps))")
-        panes.layout = 3; nav.sidebar = .detailOnly; panes.collapse(nav, shown: 2)
+        var steps: [Int] = []
+        for _ in 0..<3 { panes.collapse(); steps.append(panes.layout) }
+        expect(!panes.canCollapse(), "nothing left to hide")
+        for _ in 0..<3 { panes.expand(); steps.append(panes.layout) }
+        expect(!panes.canExpand(), "everything shown again")
+        expect(steps == [2, 1, 1, 2, 3, 3] && nav.sidebar == .all, "collapse and expand order, sidebar untouched (\(steps))")
+        panes.layout = 3; panes.collapse(shown: 2)
         expect(panes.layout == 1, "a narrow window that already hides the tags hides the list next")
         UserDefaults.standard.removeObject(forKey: "selftest.notesLayout")
         let journalPanes = NotesUI(layoutKey: "selftest.journalLayout", maxLayout: 2)
-        nav.sidebar = .detailOnly; journalPanes.layout = 2
-        journalPanes.collapse(nav)
-        expect(journalPanes.layout == 1 && !journalPanes.canCollapse(nav), "Journal: entry alone")
-        journalPanes.expand(nav); journalPanes.expand(nav)
-        expect(journalPanes.layout == 2 && nav.sidebar == .all, "Journal: timeline, then the sidebar")
+        journalPanes.layout = 2
+        journalPanes.collapse()
+        expect(journalPanes.layout == 1 && !journalPanes.canCollapse(), "Journal: entry alone")
+        journalPanes.expand(); journalPanes.expand()
+        expect(journalPanes.layout == 2, "Journal: timeline back")
         UserDefaults.standard.removeObject(forKey: "selftest.journalLayout")
-        // A window with room for two columns: after the list, the next swipe brings back the app's sidebar
-        // (not a tags column that wouldn't show).
+        // A window with room for two columns: no tags column that wouldn't show.
         let narrow = NotesUI(layoutKey: "selftest.narrowLayout", maxLayout: 3)
-        narrow.capacity = 2; narrow.layout = 2; nav.sidebar = .detailOnly
-        narrow.expand(nav)
-        expect(narrow.layout == 2 && nav.sidebar == .all, "narrow window: the sidebar comes back next")
-        narrow.collapse(nav); narrow.collapse(nav); narrow.expand(nav)
-        expect(narrow.layout == 2 && nav.sidebar == .detailOnly, "narrow window: swiping back shows the list")
+        narrow.capacity = 2; narrow.layout = 2
+        expect(!narrow.canExpand(), "narrow window: nothing more to show")
+        narrow.collapse(); narrow.expand()
+        expect(narrow.layout == 2, "narrow window: swiping back shows the list")
         UserDefaults.standard.removeObject(forKey: "selftest.narrowLayout")
 
         // Swipe recognition: a quick sideways swipe counts once; vertical scrolling and slight
