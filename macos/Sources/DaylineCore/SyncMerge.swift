@@ -3,7 +3,8 @@ import Foundation
 /// Three-way merge of two Dayline sync files (this Mac and the cloud copy) against the last synced copy.
 /// Same rules as the phone's SyncMerge.kt — keep them in step:
 ///  - added on one side → kept; added on both with the same id → both kept, this device's renumbered
-///    (with its subtasks, reminders, tags and links moved along);
+///    (with its subtasks, reminders, tags and links moved along), unless both have the same `createdAt`:
+///    then it's one record (sent by this device in a round that didn't finish) and is merged as one;
 ///  - changed on one side only → that change wins; changed on both → newer `updatedAt` wins, else this device's;
 ///  - deleted on one side and untouched on the other → deleted; deleted on one side but edited on the other → kept.
 /// Without a base (first sync), records with the same id are the same record and nothing is deleted.
@@ -118,7 +119,7 @@ public enum SyncMerge {
             for i in rows.indices {
                 guard var o = rows[i] as? Obj else { continue }
                 let id = idKey(o)
-                guard !baseIds.contains(id), let theirs = remoteById[id], !same(o, theirs) else { continue }
+                guard !baseIds.contains(id), let theirs = remoteById[id], !same(o, theirs), !sameRecord(o, theirs) else { continue }
                 let old = (o["id"] as? NSNumber)?.int64Value ?? 0
                 let new = next; next += 1
                 o["id"] = NSNumber(value: new)
@@ -136,6 +137,12 @@ public enum SyncMerge {
                 rows = local[table] as? [Any] ?? rows
             }
         }
+    }
+
+    /// Same id and same creation time: one record, not two that happen to share an id.
+    static func sameRecord(_ a: Obj, _ b: Obj) -> Bool {
+        let c = canon(a["createdAt"])
+        return c != "null" && c == canon(b["createdAt"])
     }
 
     static func ids(_ root: Obj, _ table: String) -> [Int64] {

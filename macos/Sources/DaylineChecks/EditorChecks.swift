@@ -342,4 +342,14 @@ func runPasteChecks() {
     eq(d.html, "<p>Hello Title</p><p>Para one.</p><p>world</p>", "paste RTF with ⌘V: text kept")
     eq(fonts(d), [NoteStyle.bodySize], "paste RTF with ⌘V: the note's font size")
     check((d.textStorage!.attribute(.font, at: 7, effectiveRange: nil) as? NSFont)?.familyName != "Georgia", "paste RTF with ⌘V: the note's font")
+
+    // Claude / ChatGPT: the answer in a <div>, list items wrapped in <p>, line breaks between tags.
+    let chat = "<div class=\"response\"><p>Intro line.</p>\n<h3>Section</h3>\n<ul>\n<li>\n<p><strong>First</strong> point</p>\n</li>\n<li>\n<p>Second point</p>\n<ul>\n<li>Nested</li>\n</ul>\n</li>\n</ul>\n<ol>\n<li><p>One</p><p>more</p></li>\n<li><p>Two</p></li>\n</ol>\n<p>After <b>list</b> and <i>a</i> <b>space</b>.</p>\n<table>\n<thead>\n<tr>\n<th>A</th>\n<th>B</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>x</td>\n<td>y</td>\n</tr>\n</tbody>\n</table>\n<pre><code>  indented\n</code></pre></div>"
+    pb.clearContents(); pb.setString(chat, forType: .html); pb.setString("plain", forType: .string)
+    d = paste(into: "<p></p>", at: 0)
+    check(d.html.hasPrefix("<p>Intro line.</p>"), "paste chat answer: no empty line before it")
+    check(d.html.contains("<ul><li><b>First</b> point</li><li>Second point<ul><li>Nested</li></ul></li></ul>"), "paste chat answer: list items keep their text")
+    check(d.html.contains("<ol><li>One<br>more</li><li>Two</li></ol>"), "paste chat answer: two paragraphs in an item, two lines")
+    check(d.html.contains("<p>After <b>list</b> and <i>a</i> <b>space</b>.</p><table><tr><th>A</th><th>B</th></tr><tr><td>x</td><td>y</td></tr></table>"), "paste chat answer: text and table, no stray lines")
+    check(d.string.contains("  indented"), "paste chat answer: code keeps its spaces")
 }

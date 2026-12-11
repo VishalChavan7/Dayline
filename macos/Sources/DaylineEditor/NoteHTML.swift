@@ -131,6 +131,54 @@ public enum NoteHTML {
             if !kept.isEmpty { out += " style=\"" + kept.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "; ") + "\"" }
             last = m.range.location + m.range.length
         }
+        return listItemsWithoutParagraphs(withoutWrappers(blocksWithoutGaps(out + ns.substring(from: last))))
+    }
+
+    static let blockTags = "p|div|ul|ol|li|h[1-6]|table|thead|tbody|tfoot|tr|td|th|blockquote|hr|br"   // not pre: a code block keeps its spaces
+
+    /// Line breaks next to block tags are only how the copying app laid out its HTML; read as text,
+    /// they became stray empty lines.
+    static func blocksWithoutGaps(_ html: String) -> String {
+        html.replacingOccurrences(of: "(</?(?:\(blockTags))\\b[^>]*>)\\s+", with: "$1", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "\\s+(</?(?:\(blockTags))\\b)", with: "$1", options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// A <div> around whole blocks (chat apps wrap their answer in one) is only a container: read as a
+    /// paragraph of its own, it put an empty line before the pasted text.
+    static func withoutWrappers(_ html: String) -> String {
+        let blocks = "p|div|ul|ol|h[1-6]|table|blockquote|pre"
+        var s = html, before = ""
+        while s != before {
+            before = s
+            s = s.replacingOccurrences(of: "<div\\b[^>]*>(<(?:\(blocks))\\b)", with: "$1", options: [.regularExpression, .caseInsensitive])
+                .replacingOccurrences(of: "(</(?:\(blocks))>)</div>", with: "$1", options: [.regularExpression, .caseInsensitive])
+        }
+        return s
+    }
+
+    /// Chat apps (Claude, ChatGPT) copy each list item as <li><p>…</p></li>. The note's lists hold the text
+    /// in the item itself (a <p> there made an empty bullet with the text on a plain line under it), so
+    /// paragraphs inside an item are dropped, and a second one in the same item starts a new line.
+    static func listItemsWithoutParagraphs(_ html: String) -> String {
+        let tag = try! NSRegularExpression(pattern: "<(/?)(li|p|table)\\b[^>]*>", options: .caseInsensitive)
+        let ns = html as NSString
+        var out = "", last = 0, items = 0, tables = 0, openInItem = false
+        for m in tag.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+            last = m.range.location + m.range.length
+            let closing = ns.substring(with: m.range(at: 1)) == "/", name = ns.substring(with: m.range(at: 2)).lowercased()
+            var keep = true
+            switch name {
+            case "li": items = max(0, items + (closing ? -1 : 1)); openInItem = false
+            case "table": tables = max(0, tables + (closing ? -1 : 1))
+            default:   // p
+                if items > 0 && tables == 0 {
+                    keep = false
+                    if !closing { if openInItem { out += "<br>" }; openInItem = true }
+                }
+            }
+            if keep { out += ns.substring(with: m.range) }
+        }
         return out + ns.substring(from: last)
     }
 

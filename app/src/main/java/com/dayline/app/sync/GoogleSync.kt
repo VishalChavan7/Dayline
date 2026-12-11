@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -158,7 +159,9 @@ class GoogleSync @Inject constructor(
                 _status.value = SyncStatus.Failed("Sign in again to keep syncing.")
                 return@withLock SyncOutcome.NEEDS_SIGN_IN
             }
-            val outcome = withContext(Dispatchers.IO) { round(access, prefs) }
+            // Not cancellable: a newer "sync soon" replaces this worker, and stopping halfway through an upload
+            // left the cloud with changes this device never recorded (the next round then split a note in two).
+            val outcome = withContext(Dispatchers.IO + NonCancellable) { round(access, prefs) }
             _status.value = SyncStatus.Done(
                 when (outcome) {
                     SyncOutcome.UPLOADED -> "Backed up to Google Drive"

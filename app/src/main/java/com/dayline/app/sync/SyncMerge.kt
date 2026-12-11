@@ -8,7 +8,8 @@ import org.json.JSONObject
  * as the common base. Works record by record, so changes made on different devices between syncs are
  * all kept:
  *  - added on one side → kept; added on both with the same id → both kept, one renumbered (with its
- *    subtasks, reminders, tags and links moved along);
+ *    subtasks, reminders, tags and links moved along), unless both have the same `createdAt`: then
+ *    it's the same record (sent by this device in a round that didn't finish) and is merged as one;
  *  - changed on one side only → that change wins;
  *  - deleted on one side and untouched on the other → deleted; deleted on one side but edited on the
  *    other → the edit wins;
@@ -131,7 +132,7 @@ object SyncMerge {
                 val id = idKey(o)
                 if (id in baseIds) continue
                 val theirs = remoteById[id] ?: continue
-                if (same(o, theirs)) continue
+                if (same(o, theirs) || sameRecord(o, theirs)) continue
                 val old = o.optLong("id")
                 val new = next++
                 o.put("id", new)
@@ -145,6 +146,10 @@ object SyncMerge {
             }
         }
     }
+
+    /** Same id and same creation time: one record, not two that happen to share an id. */
+    private fun sameRecord(a: JSONObject, b: JSONObject): Boolean =
+        !a.isNull("createdAt") && !b.isNull("createdAt") && a.optLong("createdAt") == b.optLong("createdAt")
 
     private fun ids(root: JSONObject, table: String): List<Long> {
         val a = root.optJSONArray(table) ?: return emptyList()

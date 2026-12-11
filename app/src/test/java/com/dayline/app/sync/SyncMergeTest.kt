@@ -41,6 +41,17 @@ class SyncMergeTest {
     }
 
     @Test
+    fun noteSentInAnUnfinishedRoundStaysOneNote() {
+        // This device uploaded the note, but the round stopped before it recorded the new base.
+        val base = root("notes" to emptyList())
+        val local = root("notes" to listOf(note(7, "Title and table", updated = 5).put("createdAt", 100L)))
+        val remote = root("notes" to listOf(note(7, "Title", updated = 2).put("createdAt", 100L)))
+        val m = SyncMerge.merge(base, local, remote, "now")
+        assertEquals(listOf("Title and table"), titles(m, "notes"))
+        assertEquals(7L, find(m, "notes", "Title and table")!!.getLong("id"))
+    }
+
+    @Test
     fun renumberedTaskTakesItsSubtasksAlong() {
         val base = root("tasks" to listOf(task(1, "Old")), "subtasks" to emptyList())
         val local = root("tasks" to listOf(task(1, "Old"), task(2, "Phone task")), "subtasks" to listOf(sub(1, 2, "phone step")))

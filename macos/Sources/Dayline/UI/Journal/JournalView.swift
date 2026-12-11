@@ -46,10 +46,10 @@ struct JournalView: View {
             timeline(ui)
                 .frame(width: 380)
                 .slidingPane(width: 380, shown: columns >= 2)
-            JournalEditorHost(ui: ui, shownColumns: columns)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .frame(width: ui.frozenWidth)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SlidingEditor(frozen: ui.frozen) {
+                JournalEditorHost(ui: ui, shownColumns: columns)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .clipped()
         .background(SwipeCatcher { leftward in

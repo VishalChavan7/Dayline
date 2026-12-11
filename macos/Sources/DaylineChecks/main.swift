@@ -213,6 +213,11 @@ func nt(_ id: Int, _ title: String, _ u: Int = 1) -> [String: Any] { ["id": id, 
 var m = try SyncMerge.merge(base: file(["notes": [nt(1, "Shared")]]), local: file(["notes": [nt(1, "Shared"), nt(2, "From Mac")]]), remote: file(["notes": [nt(1, "Shared"), nt(2, "From phone")]]))
 eq(titles(m, "notes"), ["From Mac", "From phone", "Shared"], "note added on each device keeps both")
 eq(row(m, "notes", "From Mac")?["id"] as? Int, 3, "this device's colliding note is renumbered")
+var sent = nt(7, "Title", 2); sent["createdAt"] = 100
+var edited = nt(7, "Title and table", 5); edited["createdAt"] = 100
+m = try SyncMerge.merge(base: file(["notes": []]), local: file(["notes": [edited]]), remote: file(["notes": [sent]]))
+eq(titles(m, "notes"), ["Title and table"], "a note sent in an unfinished round stays one note")
+eq(row(m, "notes", "Title and table")?["id"] as? Int, 7, "and keeps its id")
 m = try SyncMerge.merge(base: file(["tasks": [nt(1, "Old")], "subtasks": []]),
                         local: file(["tasks": [nt(1, "Old"), nt(2, "Mac task")], "subtasks": [["id": 1, "taskId": 2, "title": "mac step"]]]),
                         remote: file(["tasks": [nt(1, "Old"), nt(2, "Phone task")], "subtasks": [["id": 1, "taskId": 2, "title": "phone step"]]]))

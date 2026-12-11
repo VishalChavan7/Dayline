@@ -56,24 +56,24 @@ struct NotesView: View {
                 .slidingPane(width: 200, shown: showTags)
             listPane(compactFilters: !showTags).frame(width: 300)
                 .slidingPane(width: 300, shown: showList)
-            HStack(spacing: 0) {
-                Group {
-                    if let id = ui.selected {
-                        NotePane(noteId: id, presetLabel: presetLabel, shownColumns: columns).id(ui.token)
-                    } else {
-                        EmptyState(art: .notebook, title: store.noteCount == 0 ? "Your notebook is empty" : "Pick a note",
-                                   message: "Write with headings, lists, tables and checklists. Add #tags (even #work/meetings) to keep things tidy — they sync with your phone.",
-                                   action: ("New Note", { ui.newNote() }))
+            SlidingEditor(frozen: ui.frozen) {
+                HStack(spacing: 0) {
+                    Group {
+                        if let id = ui.selected {
+                            NotePane(noteId: id, presetLabel: presetLabel, shownColumns: columns).id(ui.token)
+                        } else {
+                            EmptyState(art: .notebook, title: store.noteCount == 0 ? "Your notebook is empty" : "Pick a note",
+                                       message: "Write with headings, lists, tables and checklists. Add #tags (even #work/meetings) to keep things tidy — they sync with your phone.",
+                                       action: ("New Note", { ui.newNote() }))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if let panel = ui.panel, let id = ui.selected, id != 0, let n = store.note(id) {
+                        Divider()
+                        NoteInspector(note: n, panel: panel).frame(width: 250)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if let panel = ui.panel, let id = ui.selected, id != 0, let n = store.note(id) {
-                    Divider()
-                    NoteInspector(note: n, panel: panel).frame(width: 250)
-                }
             }
-            .frame(width: ui.frozenWidth)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .clipped()
     }
@@ -121,6 +121,9 @@ struct NotesView: View {
                 if shown.isEmpty { Text(emptyText).foregroundStyle(.secondary).padding(.top, 20) }
             }
             .padding(.leading, compactFilters ? Page.h : 16).padding(.trailing, 16).padding(.top, Page.top).padding(.bottom, ui.picked.isEmpty ? 16 : 70)
+            // The chips come and go with the tags column in one step: animating every card below them
+            // on each frame of the slide is what made hiding the tags column stutter.
+            .transaction(value: compactFilters) { $0.animation = nil }
         }
         .overlay(alignment: .bottom) {
             if !ui.picked.isEmpty { NotesBatchBar(visible: shown.map(\.id)).padding(12) }

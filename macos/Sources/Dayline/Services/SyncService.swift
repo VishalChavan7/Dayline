@@ -20,6 +20,7 @@ final class SyncService: ObservableObject {
     private var soon: Task<Void, Never>?
     private var periodic: Timer?
     private var running = false
+    private var again = false
     private let d = UserDefaults.standard
     static let fileName = "dayline-sync.json"
 
@@ -98,8 +99,10 @@ final class SyncService: ObservableObject {
         soon?.cancel()
         soon = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled else { return }
-            await self?.syncNow(quiet: true)
+            guard !Task.isCancelled, let self else { return }
+            // In a task of its own: the next change cancels this wait, but must never stop an upload
+            // halfway (Drive would have it, this Mac wouldn't know, and the next round split the note in two).
+            Task { await self.syncNow(quiet: true) }
         }
     }
 
@@ -107,9 +110,14 @@ final class SyncService: ObservableObject {
 
     /// Syncs now. Background checks are `quiet`: no spinner, and the status only changes when something happened.
     func syncNow(quiet: Bool = false) async {
-        guard enabled, !demo, !running else { return }
+        guard enabled, !demo else { return }
+        // Asked again while a round runs: run once more after it, so changes made meanwhile go out too.
+        guard !running else { again = true; return }
         running = true
-        defer { running = false }
+        defer {
+            running = false
+            if again { again = false; scheduleSoon(1) }
+        }
         if !quiet { status = .syncing }
         do {
             guard let token = try await GoogleAuth.accessToken() else {
