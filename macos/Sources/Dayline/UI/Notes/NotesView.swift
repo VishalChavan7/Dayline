@@ -475,7 +475,7 @@ struct NoteCard: View {
                 HStack(spacing: 4) {
                     ForEach(labels.prefix(3), id: \.self) { l in
                         Label(l, systemImage: store.labelSymbol(l)).labelStyle(CompactLabel()).font(.system(size: 10.5, weight: .medium))
-                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
                             .background(Capsule().fill(Color.primary.opacity(0.07)))
                     }
                 }
@@ -669,7 +669,7 @@ struct NotePane: View {
                     if !trashed { Button { labels.removeAll { $0 == l }; changed() } label: { Image(systemName: "xmark").font(.caption2) }.buttonStyle(.borderless) }
                 }
                 .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 9).padding(.vertical, 3)
+                .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(Capsule().fill(Color.primary.opacity(0.07)))
             }
             if !trashed {

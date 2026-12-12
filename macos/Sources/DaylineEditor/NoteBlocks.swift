@@ -134,7 +134,9 @@ public enum NoteBlocks {
     }
 
     /// A table's cell text by row and column, from its paragraphs.
-    static func tableRows(_ a: NSAttributedString, _ paras: [NSRange]) -> ([[String]], Bool) {
+    /// `fromFirstCell`: count rows and columns from the first cell given (part of a table, as copied),
+    /// not from the table's own first row and column.
+    static func tableRows(_ a: NSAttributedString, _ paras: [NSRange], fromFirstCell: Bool = false) -> ([[String]], Bool) {
         let ns = a.string as NSString
         var cells: [Int: [Int: String]] = [:]
         var header = false
@@ -149,9 +151,10 @@ public enum NoteBlocks {
             else { cells[cell.startingRow, default: [:]][cell.startingColumn] = text }
             if cell.startingRow == 0, a.attribute(.dlHeader, at: at, effectiveRange: nil) != nil { header = true }
         }
-        let rowCount = (cells.keys.max() ?? -1) + 1
-        let cols = max(1, cells.values.flatMap(\.keys).max().map { $0 + 1 } ?? 1)
-        let rows = (0..<max(1, rowCount)).map { r in (0..<cols).map { cells[r]?[$0] ?? "" } }
+        let r0 = fromFirstCell ? cells.keys.min() ?? 0 : 0, c0 = fromFirstCell ? cells.values.flatMap(\.keys).min() ?? 0 : 0
+        let rowCount = (cells.keys.max() ?? -1) + 1 - r0
+        let cols = max(1, (cells.values.flatMap(\.keys).max().map { $0 + 1 } ?? 1) - c0)
+        let rows = (0..<max(1, rowCount)).map { r in (0..<cols).map { cells[r + r0]?[$0 + c0] ?? "" } }
         return (rows, header)
     }
 

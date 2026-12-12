@@ -394,6 +394,29 @@ func runPasteChecks() {
         check(!(t.menu(for: ev2)?.items.map(\.title) ?? []).contains("Insert Row Above"), "right-click outside a table: the usual menu")
     }
 
+    // Copying from a table: text inside one cell is copied as text; several cells as just those cells,
+    // so pasting them blanks nothing (the copy used to carry an empty row for every row above it).
+    do {
+        let big = "<table><tr><th>A</th><th>B</th></tr><tr><td>r1a</td><td>r1b</td></tr><tr><td>r2a</td><td>r2b</td></tr><tr><td>r3a</td><td>r3b</td></tr></table>"
+        let src = NoteTextView.make(style: light); src.load(html: big)
+        let s2 = src.string as NSString
+        func copy(_ r: NSRange) -> String? {
+            pb.clearContents(); src.setSelectedRange(r); _ = src.writeSelection(to: pb, types: src.writablePasteboardTypes)
+            return pb.string(forType: NSPasteboard.PasteboardType("com.dayline.note-html"))
+        }
+        let r1b: Int = { let t = NoteTextView.make(style: light); t.load(html: big); return (t.string as NSString).range(of: "r1b").location }()
+        eq(copy(s2.range(of: "r3a")), "<p>r3a</p>", "copy inside one cell: text, not a table")
+        eq(copy(NSUnionRange(s2.range(of: "r2a"), s2.range(of: "r2b"))), "<table><tr><td>r2a</td><td>r2b</td></tr></table>", "copy two cells: just those cells")
+        eq(paste(into: big, at: r1b).html, "<table><tr><th>A</th><th>B</th><th></th></tr><tr><td>r1a</td><td>r2a</td><td>r2b</td></tr><tr><td>r2a</td><td>r2b</td><td></td></tr><tr><td>r3a</td><td>r3b</td><td></td></tr></table>", "paste copied cells: fill from the cell, blank nothing else")
+    }
+    // Empty lines at the start of what was copied don't come along (a new note stays gap-free at the top).
+    pb.clearContents(); pb.setString("<br><p>A</p><p>B</p>", forType: NSPasteboard.PasteboardType("com.dayline.note-html")); pb.setString("\nA\nB", forType: .string)
+    eq(paste(into: "", at: 0).html, "<p>A</p><p>B</p>", "paste a copy that starts with an empty line: no gap at the top")
+    pb.clearContents(); pb.setString("\n\nPlain\n", forType: .string)
+    eq(paste(into: "", at: 0).html, "<p>Plain</p>", "paste plain text that starts with empty lines: no gap at the top")
+    pb.clearContents(); pb.setString("<table><tr><td></td><td>b</td></tr></table>", forType: .html); pb.setString("\tb", forType: .string)
+    eq(paste(into: "", at: 0).html, "<table><tr><td></td><td>b</td></tr></table>", "paste a table whose first cell is empty: the cell stays")
+
     // Claude / ChatGPT: the answer in a <div>, list items wrapped in <p>, line breaks between tags.
     let chat = "<div class=\"response\"><p>Intro line.</p>\n<h3>Section</h3>\n<ul>\n<li>\n<p><strong>First</strong> point</p>\n</li>\n<li>\n<p>Second point</p>\n<ul>\n<li>Nested</li>\n</ul>\n</li>\n</ul>\n<ol>\n<li><p>One</p><p>more</p></li>\n<li><p>Two</p></li>\n</ol>\n<p>After <b>list</b> and <i>a</i> <b>space</b>.</p>\n<table>\n<thead>\n<tr>\n<th>A</th>\n<th>B</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>x</td>\n<td>y</td>\n</tr>\n</tbody>\n</table>\n<pre><code>  indented\n</code></pre></div>"
     pb.clearContents(); pb.setString(chat, forType: .html); pb.setString("plain", forType: .string)

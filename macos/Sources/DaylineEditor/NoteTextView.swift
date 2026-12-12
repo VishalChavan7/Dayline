@@ -884,7 +884,7 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
             else if r.length > 0 { others = true }
         }
         // Plain and rich text take the cell's own style when read, so only HTML and notes can hold copied cells.
-        if structured && !cellParas.isEmpty && !others { grid = NoteBlocks.tableRows(a, cellParas).0 }
+        if structured && !cellParas.isEmpty && !others { grid = NoteBlocks.tableRows(a, cellParas, fromFirstCell: true).0 }
         else if let plain, plain.contains("\t") {
             grid = plain.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines).components(separatedBy: "\n").map { $0.components(separatedBy: "\t") }
         }
@@ -1074,7 +1074,15 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
         if type == .daylineNote {
             let r = selectedRange()
             guard r.length > 0 else { return false }
-            return pboard.setString(NoteHTML.html(from: storage.attributedSubstring(from: r)), forType: .daylineNote)
+            let sub = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: r))
+            let blocks = paragraphs(in: r).map { (attr(.paragraphStyle, $0) as NSParagraphStyle?)?.textBlocks.first as? NSTextTableBlock }
+            if let first = blocks.first ?? nil, blocks.allSatisfy({ $0 === first }) {
+                // Text from inside one cell is copied as text, not as a table of one cell.
+                let all = NSRange(location: 0, length: sub.length)
+                sub.removeAttribute(.dlBlock, range: all); sub.removeAttribute(.dlHeader, range: all)
+                sub.addAttribute(.paragraphStyle, value: NoteStyle.baseParagraph(), range: all)
+            }
+            return pboard.setString(NoteHTML.html(from: sub), forType: .daylineNote)
         }
         return super.writeSelection(to: pboard, type: type)
     }
@@ -1124,6 +1132,12 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
         if currentCell != nil, pasteIntoTable(a, plain: pastedPlain, structured: keepBlocks) { return }
         let r = selectedRange()
         let m = NSMutableAttributedString(attributedString: a)
+        // Empty lines at the start of what was copied (a selection that began at the end of a line, an app's
+        // page header) became an empty line above the pasted text.
+        while m.length > 0, (m.string as NSString).character(at: 0) == 10,
+              (m.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.isEmpty ?? true {   // an empty table cell stays
+            m.deleteCharacters(in: NSRange(location: 0, length: 1))
+        }
         if keepBlocks, m.length > 0, r.location > 0, ns.character(at: r.location - 1) != 0x0A {
             // The first pasted line joins the line the caret is in, so it takes that line's size
             // (a copied heading pasted mid-sentence stays bold, not 21 pt in a body line).

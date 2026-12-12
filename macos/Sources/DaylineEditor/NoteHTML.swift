@@ -516,7 +516,7 @@ public enum NoteHTML {
                 out += NoteFormat.blockHtml(.code(text: text, language: key!.arg))
             case "hr": out += String(repeating: "<hr>", count: group.count)
             case "table":
-                let (rows, header) = NoteBlocks.tableRows(a, group)
+                let (rows, header) = NoteBlocks.tableRows(a, group, fromFirstCell: true)   // a copied part of a table starts at its own first cell
                 out += NoteFormat.blockHtml(.table(rows: rows, header: header))
             default: out += richHTML(a, group)
             }
