@@ -4,7 +4,7 @@ A native SwiftUI version of Dayline for macOS 14 (Sonoma) or newer on Apple sili
 
 ## Build
 
-You only need Apple's free Command Line Tools (`xcode-select --install`); Xcode is optional.
+You only need Apple's free Command Line Tools (`xcode-select --install`). With Xcode 26 or newer installed, the build also compiles the app icon from `Resources/AppIcon.icon` so macOS 26 and later draw it at their own shape; without it, the plain `AppIcon.icns` is used.
 
 ```sh
 cd macos

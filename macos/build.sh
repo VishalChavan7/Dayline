@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Dayline.app (Apple silicon) with the Swift command-line tools — no Xcode needed.
+# Builds Dayline.app (Apple silicon) with the Swift command-line tools (Xcode's actool for the icon).
 # Output: build/Dayline.app, copied to ../outputs/Dayline.app and ../outputs/Dayline-mac-<version>.zip
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -13,6 +13,16 @@ APP=build/Dayline.app
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Dayline"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# The app icon from its Icon Composer file: macOS 26 and later draw it at their own shape (an .icns alone
+# is shrunk onto a grey tile there), and actool also writes the .icns that macOS 14 and 15 use.
+ICONS="$(mktemp -d)"
+if xcrun actool Resources/AppIcon.icon --compile "$ICONS" --platform macosx --minimum-deployment-target 14.0 \
+     --app-icon AppIcon --include-all-app-icons --output-partial-info-plist "$ICONS/icon.plist" > "$ICONS/log.txt" 2>&1 && [ -f "$ICONS/Assets.car" ]; then
+  cp "$ICONS/Assets.car" "$APP/Contents/Resources/Assets.car"
+  [ -f "$ICONS/AppIcon.icns" ] && cp "$ICONS/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+else
+  echo "warning: couldn't compile Resources/AppIcon.icon, using AppIcon.icns:"; cat "$ICONS/log.txt"
+fi
 cp Resources/WidgetArt/*.png "$APP/Contents/Resources/"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 

@@ -112,9 +112,13 @@ struct IconMenuLabel: View {
 struct ScreenTitle: View {
     let title: String
     var subtitle: String?
+    var symbol: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 28, weight: .bold))
+            HStack(spacing: 8) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(.secondary) }
+                Text(title).font(.system(size: 28, weight: .bold))
+            }
             if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary) }
         }
     }

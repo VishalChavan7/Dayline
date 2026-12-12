@@ -89,7 +89,14 @@ struct NotesView: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .bottom) {
-                    ScreenTitle(title: ui.filter.title, subtitle: "\(shown.count) note\(shown.count == 1 ? "" : "s")")
+                    Group {
+                        // A tag shows its own icon, as in the sidebar, in place of the #.
+                        if case .tag(let t) = ui.filter {
+                            ScreenTitle(title: t, subtitle: "\(shown.count) note\(shown.count == 1 ? "" : "s")", symbol: store.labelSymbol(t))
+                        } else {
+                            ScreenTitle(title: ui.filter.title, subtitle: "\(shown.count) note\(shown.count == 1 ? "" : "s")")
+                        }
+                    }
                     Spacer()
                     HStack(spacing: 2) {
                         sortMenu
@@ -468,8 +475,8 @@ struct NoteCard: View {
                 HStack(spacing: 4) {
                     ForEach(labels.prefix(3), id: \.self) { l in
                         Label(l, systemImage: store.labelSymbol(l)).labelStyle(CompactLabel()).font(.system(size: 10.5, weight: .medium))
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.07)))
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(Capsule().fill(Color.primary.opacity(0.07)))
                     }
                 }
             }
@@ -662,8 +669,8 @@ struct NotePane: View {
                     if !trashed { Button { labels.removeAll { $0 == l }; changed() } label: { Image(systemName: "xmark").font(.caption2) }.buttonStyle(.borderless) }
                 }
                 .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: Radius.small).fill(Color.primary.opacity(0.07)))
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .background(Capsule().fill(Color.primary.opacity(0.07)))
             }
             if !trashed {
                 TextField("Add #tag", text: $newLabel).textFieldStyle(.plain).font(.system(size: 12)).frame(width: 110).onSubmit {

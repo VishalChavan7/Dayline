@@ -343,6 +343,57 @@ func runPasteChecks() {
     eq(fonts(d), [NoteStyle.bodySize], "paste RTF with ⌘V: the note's font size")
     check((d.textStorage!.attribute(.font, at: 7, effectiveRange: nil) as? NSFont)?.familyName != "Georgia", "paste RTF with ⌘V: the note's font")
 
+    // Mac apps (Notes, TextEdit, Mail) send AppKit's HTML: a whole page, paragraphs with no margins.
+    let mac = NSAttributedString(string: "First line\nSecond line\n\nAfter a gap\n", attributes: [.font: NSFont.systemFont(ofSize: 13)])
+    pb.clearContents(); pb.setString(String(data: try! mac.data(from: NSRange(location: 0, length: mac.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.html]), encoding: .utf8)!, forType: .html); pb.setString(mac.string, forType: .string)
+    eq(paste(into: "<p></p>", at: 0).html, "<p>First line</p><p>Second line</p><br><p>After a gap</p>", "paste from a Mac app: no line above it, lines stay together, its empty line kept")
+    eq(paste(into: "<p>Hello</p><p></p>", at: 6).html.hasPrefix("<p>Hello</p><p>First line</p>"), true, "paste from a Mac app under text: no line above it")
+    // Fragments wrapped in <html><body> and comments; Google Docs paragraphs with no margins.
+    pb.clearContents(); pb.setString("<html><body>\n<!--StartFragment--><p>A</p><p>B</p><!--EndFragment-->\n</body></html>", forType: .html)
+    eq(paste(into: "<p></p>", at: 0).html, "<p>A</p><br><p>B</p>", "paste a wrapped fragment: no line above it")
+    pb.clearContents(); pb.setString("<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-2\"><p dir=\"ltr\" style=\"line-height:1.38;margin-top:0pt;margin-bottom:0pt;\"><span>One</span></p><p dir=\"ltr\" style=\"line-height:1.38;margin-top:0pt;margin-bottom:0pt;\"><span>Two</span></p><br><p dir=\"ltr\" style=\"line-height:1.38;margin-top:0pt;margin-bottom:0pt;\"><span>Three</span></p></b>", forType: .html)
+    eq(paste(into: "<p></p>", at: 0).html, "<p>One</p><p>Two</p><br><p>Three</p>", "paste Google Docs paragraphs: no added gaps, its empty line kept")
+
+    // Tables: pasted lines stay in the cell; a spreadsheet's cells fill the table; rows and columns move.
+    let tbl = "<table><tr><th>A</th><th>B</th></tr><tr><td>x</td><td>y</td></tr></table>"
+    let xAt: Int = { let t = NoteTextView.make(style: light); t.load(html: tbl); return (t.string as NSString).range(of: "x").location }()
+    pb.clearContents(); pb.setString("one\ntwo\n", forType: .string)
+    eq(paste(into: tbl, at: xAt + 1).html, "<table><tr><th>A</th><th>B</th></tr><tr><td>xone two</td><td>y</td></tr></table>", "paste lines into a table cell: one line in that cell")
+    pb.clearContents(); pb.setString("<p><b>Bold</b> line</p><p>next</p>", forType: NSPasteboard.PasteboardType("com.dayline.note-html")); pb.setString("Bold line\nnext", forType: .string)
+    eq(paste(into: tbl, at: xAt).html, "<table><tr><th>A</th><th>B</th></tr><tr><td>Bold line nextx</td><td>y</td></tr></table>", "paste note text into a cell: one line")
+    pb.clearContents(); pb.setString("1\t2\t3\n4\t5\t6\n", forType: .string)
+    eq(paste(into: tbl, at: xAt).html, "<table><tr><th>A</th><th>B</th><th></th></tr><tr><td>1</td><td>2</td><td>3</td></tr><tr><td>4</td><td>5</td><td>6</td></tr></table>", "paste spreadsheet cells: fill from the cell, adding rows and columns")
+    pb.clearContents(); pb.setString("<table><tr><td>p</td><td>q</td></tr></table>", forType: .html); pb.setString("p\tq", forType: .string)
+    eq(paste(into: tbl, at: xAt).html, "<table><tr><th>A</th><th>B</th></tr><tr><td>p</td><td>q</td></tr></table>", "paste copied table cells into a table")
+    do {
+        let t = NoteTextView.make(style: light); t.ownUndoManager = UndoManager(); t.load(html: tbl)
+        t.setSelectedRange(NSRange(location: xAt, length: 0)); t.editTable(.moveRowUp)
+        eq(t.html, "<table><tr><th>x</th><th>y</th></tr><tr><td>A</td><td>B</td></tr></table>", "move a row up")
+        t.editTable(.addColumnLeft); t.editTable(.addRowAbove)
+        eq(t.html, "<table><tr><th></th><th></th><th></th></tr><tr><td></td><td>x</td><td>y</td></tr><tr><td></td><td>A</td><td>B</td></tr></table>", "insert a column left and a row above")
+    }
+
+    // Right-click in a table: its menu first, with the caret moved to the clicked cell.
+    do {
+        let t = NoteTextView.make(style: light); t.ownUndoManager = UndoManager()
+        t.frame = NSRect(x: 0, y: 0, width: 500, height: 300); t.textContainer?.containerSize = NSSize(width: 500, height: CGFloat.greatestFiniteMagnitude)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
+        w.contentView = t
+        t.load(html: "<p>Before</p>" + tbl)
+        t.layoutManager!.ensureLayout(for: t.textContainer!)
+        let yAt = (t.string as NSString).range(of: "y").location
+        let rect = t.layoutManager!.boundingRect(forGlyphRange: t.layoutManager!.glyphRange(forCharacterRange: NSRange(location: yAt, length: 1), actualCharacterRange: nil), in: t.textContainer!)
+        let pt = t.convert(NSPoint(x: rect.midX + t.textContainerOrigin.x, y: rect.midY + t.textContainerOrigin.y), to: nil)
+        let ev = NSEvent.mouseEvent(with: .rightMouseDown, location: pt, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        let titles = t.menu(for: ev)?.items.map(\.title) ?? []
+        check(titles.starts(with: ["Insert Row Above", "Insert Row Below", "Insert Column Left", "Insert Column Right"]) && titles.contains("Header Row") && titles.contains("Delete Table"), "right-click in a table: the table menu (\(titles.prefix(4)))")
+        check(t.currentCell.map { $0 == (1, 1) } ?? false, "right-click in a table: caret in the clicked cell")
+        t.setSelectedRange(NSRange(location: 2, length: 0))
+        let outside = t.convert(NSPoint(x: 10 + t.textContainerOrigin.x, y: 8 + t.textContainerOrigin.y), to: nil)
+        let ev2 = NSEvent.mouseEvent(with: .rightMouseDown, location: outside, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        check(!(t.menu(for: ev2)?.items.map(\.title) ?? []).contains("Insert Row Above"), "right-click outside a table: the usual menu")
+    }
+
     // Claude / ChatGPT: the answer in a <div>, list items wrapped in <p>, line breaks between tags.
     let chat = "<div class=\"response\"><p>Intro line.</p>\n<h3>Section</h3>\n<ul>\n<li>\n<p><strong>First</strong> point</p>\n</li>\n<li>\n<p>Second point</p>\n<ul>\n<li>Nested</li>\n</ul>\n</li>\n</ul>\n<ol>\n<li><p>One</p><p>more</p></li>\n<li><p>Two</p></li>\n</ol>\n<p>After <b>list</b> and <i>a</i> <b>space</b>.</p>\n<table>\n<thead>\n<tr>\n<th>A</th>\n<th>B</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>x</td>\n<td>y</td>\n</tr>\n</tbody>\n</table>\n<pre><code>  indented\n</code></pre></div>"
     pb.clearContents(); pb.setString(chat, forType: .html); pb.setString("plain", forType: .string)

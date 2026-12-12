@@ -832,7 +832,7 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
         return (c.startingRow, c.startingColumn)
     }
 
-    public enum TableEdit { case addRow, addColumn, deleteRow, deleteColumn, toggleHeader, delete }
+    public enum TableEdit { case addRow, addRowAbove, addColumn, addColumnLeft, moveRowUp, moveRowDown, moveColumnLeft, moveColumnRight, deleteRow, deleteColumn, toggleHeader, delete }
 
     public func editTable(_ e: TableEdit) {
         guard let paras = tableParagraphs(at: selectedRange().location), let cell = currentCell else { return }
@@ -841,7 +841,13 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
         var focus = cell
         switch e {
         case .addRow: rows.insert(Array(repeating: "", count: rows[0].count), at: cell.row + 1); focus = (cell.row + 1, cell.column)
+        case .addRowAbove: rows.insert(Array(repeating: "", count: rows[0].count), at: cell.row)
         case .addColumn: for i in rows.indices { rows[i].insert("", at: cell.column + 1) }; focus = (cell.row, cell.column + 1)
+        case .addColumnLeft: for i in rows.indices { rows[i].insert("", at: cell.column) }
+        case .moveRowUp: guard cell.row > 0 else { return }; rows.swapAt(cell.row, cell.row - 1); focus = (cell.row - 1, cell.column)
+        case .moveRowDown: guard cell.row + 1 < rows.count else { return }; rows.swapAt(cell.row, cell.row + 1); focus = (cell.row + 1, cell.column)
+        case .moveColumnLeft: guard cell.column > 0 else { return }; for i in rows.indices { rows[i].swapAt(cell.column, cell.column - 1) }; focus = (cell.row, cell.column - 1)
+        case .moveColumnRight: guard cell.column + 1 < rows[0].count else { return }; for i in rows.indices { rows[i].swapAt(cell.column, cell.column + 1) }; focus = (cell.row, cell.column + 1)
         case .deleteRow: if rows.count > 1 { rows.remove(at: cell.row); focus = (min(cell.row, rows.count - 1), cell.column) } else { return editTable(.delete) }
         case .deleteColumn:
             if rows[0].count > 1 { for i in rows.indices { rows[i].remove(at: cell.column) }; focus = (cell.row, min(cell.column, rows[0].count - 1)) } else { return editTable(.delete) }
@@ -851,12 +857,103 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
             typingAttributes = style.bodyAttributes
             return
         }
+        rebuildTable(hull, rows: rows, header: header, focus: focus)
+    }
+
+    /// Writes the table at `hull` again from its cells, with the caret in `focus`.
+    func rebuildTable(_ hull: NSRange, rows: [[String]], header: Bool, focus: (row: Int, column: Int)) {
         let t = NSMutableAttributedString(attributedString: NoteBlocks.tableString(rows: rows, header: header, style: style))
         let endsWithNewline = hull.length > 0 && ns.character(at: hull.upperBound - 1) == 10
         if !endsWithNewline { t.deleteCharacters(in: NSRange(location: t.length - 1, length: 1)) }
         replace(hull, with: t, select: NSRange(location: hull.location, length: 0))
         moveToCell(row: focus.row, column: focus.column)
         ensureTrailingLine()
+    }
+
+    /// Paste into a table: copied cells (from a table here, a web page or a spreadsheet) fill the cells
+    /// from this one on, adding rows and columns as needed; any other text goes into this cell as one
+    /// line. Pasted lines used to break the table apart or give one cell two lines of its own.
+    func pasteIntoTable(_ a: NSAttributedString, plain: String?, structured: Bool) -> Bool {
+        guard currentCell != nil, let paras = tableParagraphs(at: selectedRange().location), let cell = currentCell else { return false }
+        var grid: [[String]]? = nil
+        let pasted = a.string as NSString
+        var cellParas: [NSRange] = [], others = false
+        pasted.enumerateSubstrings(in: NSRange(location: 0, length: pasted.length), options: [.byParagraphs, .substringNotRequired]) { _, r, enc, _ in
+            let at = min(enc.location, max(0, a.length - 1))
+            if a.length > 0, (a.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.first is NSTextTableBlock { cellParas.append(r) }
+            else if r.length > 0 { others = true }
+        }
+        // Plain and rich text take the cell's own style when read, so only HTML and notes can hold copied cells.
+        if structured && !cellParas.isEmpty && !others { grid = NoteBlocks.tableRows(a, cellParas).0 }
+        else if let plain, plain.contains("\t") {
+            grid = plain.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines).components(separatedBy: "\n").map { $0.components(separatedBy: "\t") }
+        }
+        if let grid, grid.count > 1 || (grid.first?.count ?? 0) > 1 {
+            let hull = NSUnionRange(paras.first!, paras.last!)
+            var (rows, header) = NoteBlocks.tableRows(storage, paras.map { contentRange($0) })
+            let width = max(rows[0].count, cell.column + (grid.map(\.count).max() ?? 1))
+            while rows.count < cell.row + grid.count { rows.append([]) }
+            for i in rows.indices where rows[i].count < width { rows[i] += Array(repeating: "", count: width - rows[i].count) }
+            for (dr, line) in grid.enumerated() { for (dc, v) in line.enumerated() { rows[cell.row + dr][cell.column + dc] = v.trimmingCharacters(in: .whitespaces) } }
+            rebuildTable(hull, rows: rows, header: header, focus: (cell.row + grid.count - 1, cell.column + (grid.last?.count ?? 1) - 1))
+            return true
+        }
+        // One line of plain text in this cell (a cell holds plain text only).
+        let r = selectedRange()
+        let p = paragraphs(in: NSRange(location: r.location, length: 0)).first!
+        let line = NSMutableAttributedString(string: (grid?.first?.first ?? a.string).replacingOccurrences(of: "\u{FFFC}", with: ""), attributes: cleanTyping(typingAttributes))
+        line.mutableString.replaceOccurrences(of: "[\\n\\t\\u2028]+", with: " ", options: .regularExpression, range: NSRange(location: 0, length: line.length))
+        while line.length > 0, line.string.hasSuffix(" ") { line.deleteCharacters(in: NSRange(location: line.length - 1, length: 1)) }
+        while line.length > 0, line.string.hasPrefix(" ") { line.deleteCharacters(in: NSRange(location: 0, length: 1)) }
+        if let ps = attr(.paragraphStyle, p) as NSParagraphStyle? { line.addAttribute(.paragraphStyle, value: ps, range: NSRange(location: 0, length: line.length)) }
+        line.addAttribute(.dlBlock, value: "table", range: NSRange(location: 0, length: line.length))
+        let cellEnd = contentRange(p).upperBound
+        let target = NSRange(location: r.location, length: max(0, min(r.upperBound, cellEnd) - r.location))   // never past the cell
+        replace(target, with: line, select: NSRange(location: target.location + line.length, length: 0))
+        return true
+    }
+
+    // MARK: Table menu
+
+    static let tableMenu: [(String, TableEdit)?] = [
+        ("Insert Row Above", .addRowAbove), ("Insert Row Below", .addRow), ("Insert Column Left", .addColumnLeft), ("Insert Column Right", .addColumn), nil,
+        ("Move Row Up", .moveRowUp), ("Move Row Down", .moveRowDown), ("Move Column Left", .moveColumnLeft), ("Move Column Right", .moveColumnRight), nil,
+        ("Header Row", .toggleHeader), nil,
+        ("Delete Row", .deleteRow), ("Delete Column", .deleteColumn), ("Delete Table", .delete),
+    ]
+
+    /// Right-click in a table: its rows, columns and header first, then the usual Cut, Copy and Paste.
+    public override func menu(for event: NSEvent) -> NSMenu? {
+        let base = super.menu(for: event)
+        let i = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        guard i <= ns.length, tableParagraphs(at: i) != nil else { return base }
+        if !NSLocationInRange(i, selectedRange()) || tableParagraphs(at: selectedRange().location) == nil { setSelectedRange(NSRange(location: i, length: 0)) }
+        guard let cell = currentCell, let paras = tableParagraphs(at: selectedRange().location) else { return base }
+        let (rows, header) = NoteBlocks.tableRows(storage, paras.map { contentRange($0) })
+        let menu = NSMenu(); menu.autoenablesItems = false
+        for (tag, entry) in Self.tableMenu.enumerated() {
+            guard let (title, edit) = entry else { menu.addItem(.separator()); continue }
+            let item = NSMenuItem(title: title, action: #selector(tableMenuItem(_:)), keyEquivalent: "")
+            item.target = self; item.tag = tag
+            switch edit {
+            case .toggleHeader: item.state = header ? .on : .off
+            case .moveRowUp: item.isEnabled = cell.row > 0
+            case .moveRowDown: item.isEnabled = cell.row + 1 < rows.count
+            case .moveColumnLeft: item.isEnabled = cell.column > 0
+            case .moveColumnRight: item.isEnabled = cell.column + 1 < (rows.first?.count ?? 1)
+            default: break
+            }
+            menu.addItem(item)
+        }
+        if let base, !base.items.isEmpty {
+            menu.addItem(.separator())
+            for item in base.items { base.removeItem(item); menu.addItem(item) }
+        }
+        return menu
+    }
+
+    @objc func tableMenuItem(_ sender: NSMenuItem) {
+        if let entry = Self.tableMenu[sender.tag] { editTable(entry.1) }
     }
 
     public func moveToCell(row: Int, column: Int) {
@@ -992,7 +1089,12 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
         return super.readSelection(from: pboard)
     }
 
+    /// The plain text of what's being pasted (a spreadsheet's cells come as tab-separated lines).
+    var pastedPlain: String?
+
     public override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        pastedPlain = pboard.string(forType: .string)
+        defer { pastedPlain = nil }
         if type == .daylineNote, let html = pboard.string(forType: .daylineNote) {
             pasteAttributed(NoteHTML.attributed(from: html, style: style), keepBlocks: true); return true
         }
@@ -1019,6 +1121,7 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
     }
 
     func pasteAttributed(_ a: NSAttributedString, keepBlocks: Bool) {
+        if currentCell != nil, pasteIntoTable(a, plain: pastedPlain, structured: keepBlocks) { return }
         let r = selectedRange()
         let m = NSMutableAttributedString(attributedString: a)
         if keepBlocks, m.length > 0, r.location > 0, ns.character(at: r.location - 1) != 0x0A {

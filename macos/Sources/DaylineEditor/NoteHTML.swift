@@ -118,7 +118,12 @@ public enum NoteHTML {
     /// headings, lists, bold, italic, links. Its fonts, sizes, colours and spacing are dropped, so the
     /// pasted text looks like the rest of the note.
     public static func foreign(_ html: String) -> String {
+        let tight = tightParagraphs(html)
         let s = html.replacingOccurrences(of: "<(style|script|head|title|template)\\b[^>]*>[\\s\\S]*?</\\1\\s*>", with: "", options: [.regularExpression, .caseInsensitive])
+            // The page around the copied part (Mac apps send <!DOCTYPE>, <html> and <body>): read as text, it
+            // became a first line above the pasted text.
+            .replacingOccurrences(of: "<!DOCTYPE[^>]*>|<\\?xml[^>]*>|<!--[\\s\\S]*?-->|</?(?:html|body)\\b[^>]*>|<(?:meta|link)\\b[^>]*>", with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "\\s(color|bgcolor|class|face|size)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", with: "", options: [.regularExpression, .caseInsensitive])
         // Inside style="…" only weight, slant and lines survive.
         let re = try! NSRegularExpression(pattern: "\\sstyle\\s*=\\s*(\"([^\"]*)\"|'([^']*)')", options: .caseInsensitive)
@@ -131,7 +136,27 @@ public enum NoteHTML {
             if !kept.isEmpty { out += " style=\"" + kept.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "; ") + "\"" }
             last = m.range.location + m.range.length
         }
-        return gapsBetweenBlocks(listItemsWithoutParagraphs(withoutWrappers(blocksWithoutGaps(out + ns.substring(from: last)))))
+        let blocks = listItemsWithoutParagraphs(withoutWrappers(blocksWithoutGaps(out + ns.substring(from: last))))
+            .replacingOccurrences(of: "<p\\b[^>]*>\\s*<br\\s*/?>\\s*</p>", with: "<p></p>", options: [.regularExpression, .caseInsensitive])   // an empty line, not a line holding a break
+        return tight ? blocks : gapsBetweenBlocks(blocks)
+    }
+
+    /// Whether the source's paragraphs sit right under each other, so pasting adds no empty line between
+    /// them: Mac apps (Notes, TextEdit, Mail, through AppKit's HTML writer) and Google Docs set their
+    /// paragraphs' margins to zero and send empty lines as paragraphs of their own.
+    static func tightParagraphs(_ html: String) -> Bool {
+        if html.range(of: "Cocoa HTML Writer", options: .caseInsensitive) != nil { return true }
+        let re = try! NSRegularExpression(pattern: "<p\\b[^>]*\\sstyle\\s*=\\s*(\"([^\"]*)\"|'([^']*)')", options: .caseInsensitive)
+        let ns = html as NSString
+        let styles = re.matches(in: html, range: NSRange(location: 0, length: ns.length)).map { m -> [String: String] in
+            css(ns.substring(with: m.range(at: 2).location != NSNotFound ? m.range(at: 2) : m.range(at: 3)))
+        }
+        func zero(_ v: String?) -> Bool { v.map { Double($0.trimmingCharacters(in: .letters.union(.whitespaces))) == 0 } ?? false }
+        return !styles.isEmpty && styles.allSatisfy { c in
+            let short = (c["margin"] ?? "").split(separator: " ").map(String.init)
+            let top = c["margin-top"] ?? short.first, bottom = c["margin-bottom"] ?? (short.count > 2 ? short[2] : short.first)
+            return zero(top) && zero(bottom)
+        }
     }
 
     static let blockTags = "p|div|ul|ol|li|h[1-6]|table|thead|tbody|tfoot|tr|td|th|blockquote|hr|br"   // not pre: a code block keeps its spaces
