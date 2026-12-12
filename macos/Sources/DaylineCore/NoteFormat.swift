@@ -114,7 +114,7 @@ public enum NoteFormat {
             let rowHtml = group(row, 2, inner)
             let cells = all(re("<(t[hd])(\\s[^>]*)?>([\\s\\S]*?)</t[hd]>"), rowHtml).map { c -> String in
                 if i == 0 && group(c, 1, rowHtml).lowercased() == "th" { header = true }
-                return NoteCodec.blockText(group(c, 3, rowHtml))
+                return NoteCodec.cellHtml(group(c, 3, rowHtml))
             }
             if !cells.isEmpty { rows.append(cells) }
         }
@@ -135,7 +135,7 @@ public enum NoteFormat {
         case .table(let rows, let header):
             return "<table>" + rows.enumerated().map { i, r in
                 let t = i == 0 && header ? "th" : "td"
-                return "<tr>" + r.map { "<\(t)>\(NoteCodec.escape($0))</\(t)>" }.joined() + "</tr>"
+                return "<tr>" + r.map { "<\(t)>\($0)</\(t)>" }.joined() + "</tr>"   // cells are inline HTML (NoteCodec.cellHtml)
             }.joined() + "</table>"
         }
     }
@@ -236,7 +236,7 @@ public enum NoteFormat {
             case .code(let t, let l): s += "```\(l)\n" + t.trimmingTrailingNewlines() + "\n```\n\n"
             case .divider: s += "---\n\n"
             case .table(let rows, let header):
-                func line(_ r: [String]) -> String { "| " + r.map { $0.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: " ") }.joined(separator: " | ") + " |" }
+                func line(_ r: [String]) -> String { "| " + r.map { inlineToMarkdown($0).replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: " ") }.joined(separator: " | ") + " |" }
                 let head = header ? rows[0] : Array(repeating: "", count: rows[0].count)
                 s += line(head) + "\n" + "|" + head.map { _ in " --- " }.joined(separator: "|") + "|\n"
                 for r in (header ? Array(rows.dropFirst()) : rows) { s += line(r) + "\n" }
@@ -344,7 +344,7 @@ public enum NoteFormat {
                 while i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("|") { rows.append(cells(lines[i])); i += 1 }
                 i -= 1
                 let w = rows.map(\.count).max() ?? 1
-                out += blockHtml(.table(rows: rows.map { $0 + Array(repeating: "", count: w - $0.count) }, header: rows[0].contains { !$0.isBlank }))
+                out += blockHtml(.table(rows: rows.map { $0.map(inlineFromMarkdown) + Array(repeating: "", count: w - $0.count) }, header: rows[0].contains { !$0.isBlank }))
             } else if let m = first(re("^[-*+]\\s+\\[([ xX])\\]\\s+(.*)$", []), t) {
                 flushPara(); closeList()
                 let done = !group(m, 1, t).trimmingCharacters(in: .whitespaces).isEmpty

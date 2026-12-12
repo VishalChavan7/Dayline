@@ -775,7 +775,7 @@ fun NoteCard(note: Note, modifier: Modifier = Modifier, onClick: () -> Unit, onL
                 is com.dayline.app.core.domain.NoteFormat.Block.Table -> {
                     Spacer(Modifier.height(6.dp))
                     b.rows.take(4).forEachIndexed { i, r ->
-                        Text(r.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(r.joinToString("  ·  ") { com.dayline.app.core.domain.NoteCodec.blockText(it) }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             fontWeight = if (i == 0 && b.header) FontWeight.SemiBold else null)
                     }
                 }

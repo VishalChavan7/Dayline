@@ -156,6 +156,16 @@ public enum NoteCodec {
         return out + text[last...]
     }
 
+    /// A table cell's content as inline HTML (bold, italic, underline, strikethrough, code, links, colour,
+    /// highlight). Block tags (paragraphs, line breaks, lists) become spaces; anything else is dropped.
+    /// A cell written as escaped plain text (older notes) is already valid.
+    public static func cellHtml(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "<(?:br|/p|/div|/li|/h[1-6])\\b[^>]*>", with: " ", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "<(?!/?(?:b|strong|i|em|u|ins|s|del|strike|code|a|span|mark|font)\\b)[^>]*>", with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     /// Plain text of one block's inner HTML.
     public static func blockText(_ inner: String) -> String {
         decodeEntities(inner.replacingOccurrences(of: "<br\\s*/?>", with: " ", options: [.regularExpression, .caseInsensitive])

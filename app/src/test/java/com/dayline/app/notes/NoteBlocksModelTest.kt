@@ -33,7 +33,7 @@ class NoteBlocksModelTest {
         val code = NoteFormat.split(out).filterIsInstance<NoteFormat.Block.Code>().single()
         assertEquals("val a = 1 < 2\n  indented", code.text)
         assertEquals("kotlin", code.language)
-        assertEquals(listOf(listOf("A", "B"), listOf("1", "2 & 3")), NoteFormat.split(out).filterIsInstance<NoteFormat.Block.Table>().single().rows)
+        assertEquals(listOf(listOf("A", "B"), listOf("1", "2 &amp; 3")), NoteFormat.split(out).filterIsInstance<NoteFormat.Block.Table>().single().rows)
         assertEquals("warning", NoteFormat.split(out).filterIsInstance<NoteFormat.Block.Callout>().single().kind)
         // Stable: loading what was saved gives the same HTML.
         assertEquals(out, NoteBodyModel().apply { load(out) }.toHtml())
@@ -67,6 +67,15 @@ class NoteBlocksModelTest {
         assertEquals(listOf("x = 1", "y = 2"), com.dayline.app.core.domain.NoteCodec.plainText(b.toHtml()).lines().map { it.trim() })
     }
 
+    @Test fun tableCellsKeepTheirFormatting() {
+        val html = "<table><tr><th>Topic</th><th>Level</th></tr><tr><td><b>Syllogisms</b> <span style=\"color: rgba(31, 31, 31, 1.0); background: rgba(255, 241, 118, 1.0);\">High</span></td><td>Profit &amp; Loss</td></tr></table>"
+        val b = NoteBodyModel().apply { load(html) }
+        val cells = (b.segments.single { it is NoteBodyModel.TableSeg } as NoteBodyModel.TableSeg).cellsHtml()
+        assertTrue(cells[1][0], cells[1][0].contains("<b>Syllogisms</b>") && cells[1][0].contains("background"))
+        assertEquals("Profit &amp; Loss", cells[1][1])
+        val out = b.toHtml()
+        assertEquals(out, NoteBodyModel().apply { load(out) }.toHtml())
+    }
     @Test fun tablesInsertEditAndResize() {
         val b = NoteBodyModel().apply { load("<p>before</p><p>after</p>") }
         val t = b.firstText
@@ -75,9 +84,9 @@ class NoteBlocksModelTest {
         assertEquals(listOf("TextSeg", "TableSeg", "TextSeg"), kinds(b))
         b.setCell(table, 0, 0, "H"); b.setCell(table, 1, 1, "x\ny")
         b.addRow(table, 0); b.addColumn(table, 1)
-        assertEquals(listOf(listOf("H", "", ""), listOf("", "", ""), listOf("", "x y", "")), table.rows.toList())
+        assertEquals(listOf(listOf("H", "", ""), listOf("", "", ""), listOf("", "x y", "")), table.cellsHtml())
         b.deleteColumn(table, 2); b.deleteRow(table, 1)
-        assertEquals(listOf(listOf("H", ""), listOf("", "x y")), table.rows.toList())
+        assertEquals(listOf(listOf("H", ""), listOf("", "x y")), table.cellsHtml())
         table.header = false
         assertTrue(b.toHtml().contains("<table><tr><td>H</td><td></td></tr><tr><td></td><td>x y</td></tr></table>"))
         b.remove(table)

@@ -25,7 +25,7 @@ class NoteFormatTest {
                 Block.Quote("<p>Quoted</p>"),
                 Block.Callout("warning", "<p>Careful</p>"),
                 Block.Code("val a = 1 < 2\nprintln(a)", "kotlin"),
-                Block.Table(listOf(listOf("A", "B"), listOf("1", "2 & 3")), header = true),
+                Block.Table(listOf(listOf("A", "B"), listOf("1", "2 &amp; 3")), header = true),   // cells are inline HTML
                 Block.Divider,
                 Block.Rich("<p>Outro</p>"),
             ),

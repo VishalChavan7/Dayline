@@ -136,6 +136,17 @@ object NoteCodec {
         data class Checks(val items: List<CheckItem>) : BodyPart
     }
 
+    /**
+     * A table cell's content as inline HTML (bold, italic, underline, strikethrough, code, links, colour,
+     * highlight). Block tags (paragraphs, line breaks, lists) become spaces; anything else is dropped.
+     * A cell written as escaped plain text (older notes) is already valid.
+     */
+    fun cellHtml(raw: String): String = raw
+        .replace(Regex("<(?:br|/p|/div|/li|/h[1-6])\\b[^>]*>", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("<(?!/?(?:b|strong|i|em|u|ins|s|del|strike|code|a|span|mark|font)\\b)[^>]*>", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
     /** Plain text of one block's inner HTML (tags dropped, entities decoded). */
     fun blockText(inner: String): String = inner
         .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), " ")

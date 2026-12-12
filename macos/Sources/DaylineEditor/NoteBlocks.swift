@@ -124,16 +124,35 @@ public enum NoteBlocks {
                 if isHeader { cell.backgroundColor = style.tableHeader }
                 var attrs: [NSAttributedString.Key: Any] = [.font: NoteStyle.font(bold: isHeader)]
                 if isHeader { attrs[.dlHeader] = true }
-                var p = NoteHTML.Para(text: NSMutableAttributedString(string: ci < row.count ? row[ci].replacingOccurrences(of: "\n", with: " ") : "", attributes: attrs))
+                var p = NoteHTML.Para(text: cellText(ci < row.count ? row[ci] : "", attrs: attrs, bold: isHeader))
                 p.block = "table"; p.textBlock = cell
-                if isHeader { p.lineAttrs = [.dlHeader: true, .font: NoteStyle.font(bold: true)] }
+                // An empty header cell still types bold; a filled one keeps its own fonts (italic, code).
+                if isHeader { p.lineAttrs = p.text.length == 0 ? [.dlHeader: true, .font: NoteStyle.font(bold: true)] : [.dlHeader: true] }
                 out.append(p)
             }
         }
         return out
     }
 
-    /// A table's cell text by row and column, from its paragraphs.
+    /// A cell's inline HTML as the cell's text, keeping its bold, italic, links, colours and highlights.
+    static func cellText(_ html: String, attrs: [NSAttributedString.Key: Any], bold: Bool) -> NSMutableAttributedString {
+        guard html.contains("<") || html.contains("&"), let parsed = NoteHTML.parseRich("<p>" + html + "</p>").first?.text, parsed.length > 0 else {
+            return NSMutableAttributedString(string: html, attributes: attrs)
+        }
+        let out = NSMutableAttributedString(attributedString: parsed)
+        let all = NSRange(location: 0, length: out.length)
+        out.addAttributes(attrs.filter { $0.key != .font }, range: all)
+        if bold {
+            let fm = NSFontManager.shared
+            out.enumerateAttribute(.font, in: all) { f, r, _ in
+                let font = (f as? NSFont) ?? NoteStyle.font()
+                out.addAttribute(.font, value: fm.convert(font, toHaveTrait: fm.traits(of: font).intersection(.italicFontMask).union(.boldFontMask)), range: r)   // keeps italic
+            }
+        }
+        return out
+    }
+
+    /// A table's cells (inline HTML, see NoteCodec.cellHtml) by row and column, from its paragraphs.
     /// `fromFirstCell`: count rows and columns from the first cell given (part of a table, as copied),
     /// not from the table's own first row and column.
     static func tableRows(_ a: NSAttributedString, _ paras: [NSRange], fromFirstCell: Bool = false) -> ([[String]], Bool) {
@@ -143,7 +162,8 @@ public enum NoteBlocks {
         for r in paras {
             let at = min(r.location, max(0, a.length - 1))
             guard let cell = (a.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.first as? NSTextTableBlock else { continue }
-            let text = ns.substring(with: r).replacingOccurrences(of: "\u{2028}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            // A header cell is bold by its style, so its bold isn't written as <b>.
+            let text = NoteCodec.cellHtml(NoteHTML.inlineHTML(a, r, stripMarker: false, heading: cell.startingRow == 0 && a.attribute(.dlHeader, at: at, effectiveRange: nil) != nil ? 1 : 0))
             // Several paragraphs in one cell (Return pressed in a cell) join with a space.
             if let old = cells[cell.startingRow]?[cell.startingColumn], !old.isEmpty {
                 if !text.isEmpty { cells[cell.startingRow]![cell.startingColumn] = old + " " + text }

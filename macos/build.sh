@@ -21,7 +21,11 @@ if xcrun actool Resources/AppIcon.icon --compile "$ICONS" --platform macosx --mi
   cp "$ICONS/Assets.car" "$APP/Contents/Resources/Assets.car"
   [ -f "$ICONS/AppIcon.icns" ] && cp "$ICONS/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 else
-  echo "warning: couldn't compile Resources/AppIcon.icon, using AppIcon.icns:"; cat "$ICONS/log.txt"
+  # Xcode updates can leave actool unable to run until `sudo xcodebuild -runFirstLaunch`. The icon compiled
+  # last time is kept in Resources/CompiledIcon, so a build never falls back to the old-style icon.
+  echo "warning: couldn't compile Resources/AppIcon.icon, using Resources/CompiledIcon:"; cat "$ICONS/log.txt"
+  cp Resources/CompiledIcon/Assets.car "$APP/Contents/Resources/Assets.car"
+  cp Resources/CompiledIcon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 fi
 cp Resources/WidgetArt/*.png "$APP/Contents/Resources/"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" Resources/Info.plist > "$APP/Contents/Info.plist"
@@ -37,7 +41,9 @@ sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" Resources/Widgets-In
 # App Intents metadata, so the widgets' buttons (tick a task, check in a habit) work.
 TMPD="$(mktemp -d)"
 find "$(pwd)/Sources/DaylineWidgets" -name '*.swift' > "$TMPD/sources.txt"
-find "$(swift build -c release --arch arm64 --show-bin-path)/DaylineWidgets.build" -name '*.swiftconstvalues' > "$TMPD/constvals.txt"
+# (SwiftPM's older layout, then the one Xcode 26.2's toolchain writes)
+{ find "$(swift build -c release --arch arm64 --show-bin-path)/DaylineWidgets.build" -name '*.swiftconstvalues' 2>/dev/null || true
+  find .build/out/Intermediates.noindex -path '*/Release/DaylineWidgets*' -name '*.swiftconstvalues' 2>/dev/null || true; } > "$TMPD/constvals.txt"
 echo "const values: $(wc -l < "$TMPD/constvals.txt") file(s)"
 if xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
   xcrun appintentsmetadataprocessor \

@@ -106,7 +106,7 @@ let mixed = "<p>Intro <b>bold</b></p><blockquote><p>Quoted</p></blockquote><div 
     "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2 &amp; 3</td></tr></table><hr><p>Outro</p>"
 eq(NoteFormat.split(mixed), [
     .rich("<p>Intro <b>bold</b></p>"), .quote("<p>Quoted</p>"), .callout(kind: "warning", html: "<p>Careful</p>"),
-    .code(text: "val a = 1 < 2\nprintln(a)", language: "kotlin"), .table(rows: [["A", "B"], ["1", "2 & 3"]], header: true),
+    .code(text: "val a = 1 < 2\nprintln(a)", language: "kotlin"), .table(rows: [["A", "B"], ["1", "2 &amp; 3"]], header: true),
     .divider, .rich("<p>Outro</p>"),
 ], "split finds every block in order")
 let joinedOnce = NoteFormat.join(NoteFormat.split(mixed))

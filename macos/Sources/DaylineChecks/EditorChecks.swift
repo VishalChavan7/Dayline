@@ -360,7 +360,7 @@ func runPasteChecks() {
     pb.clearContents(); pb.setString("one\ntwo\n", forType: .string)
     eq(paste(into: tbl, at: xAt + 1).html, "<table><tr><th>A</th><th>B</th></tr><tr><td>xone two</td><td>y</td></tr></table>", "paste lines into a table cell: one line in that cell")
     pb.clearContents(); pb.setString("<p><b>Bold</b> line</p><p>next</p>", forType: NSPasteboard.PasteboardType("com.dayline.note-html")); pb.setString("Bold line\nnext", forType: .string)
-    eq(paste(into: tbl, at: xAt).html, "<table><tr><th>A</th><th>B</th></tr><tr><td>Bold line nextx</td><td>y</td></tr></table>", "paste note text into a cell: one line")
+    eq(paste(into: tbl, at: xAt).html, "<table><tr><th>A</th><th>B</th></tr><tr><td><b>Bold</b> line nextx</td><td>y</td></tr></table>", "paste note text into a cell: one line, its bold kept")
     pb.clearContents(); pb.setString("1\t2\t3\n4\t5\t6\n", forType: .string)
     eq(paste(into: tbl, at: xAt).html, "<table><tr><th>A</th><th>B</th><th></th></tr><tr><td>1</td><td>2</td><td>3</td></tr><tr><td>4</td><td>5</td><td>6</td></tr></table>", "paste spreadsheet cells: fill from the cell, adding rows and columns")
     pb.clearContents(); pb.setString("<table><tr><td>p</td><td>q</td></tr></table>", forType: .html); pb.setString("p\tq", forType: .string)
@@ -416,6 +416,47 @@ func runPasteChecks() {
     eq(paste(into: "", at: 0).html, "<p>Plain</p>", "paste plain text that starts with empty lines: no gap at the top")
     pb.clearContents(); pb.setString("<table><tr><td></td><td>b</td></tr></table>", forType: .html); pb.setString("\tb", forType: .string)
     eq(paste(into: "", at: 0).html, "<table><tr><td></td><td>b</td></tr></table>", "paste a table whose first cell is empty: the cell stays")
+
+    // An empty line above a table can be deleted: Backspace in the first cell, Delete on the line, Backspace on it at the top.
+    do {
+        let tblTop = "<br><table><tr><td>a</td><td>b</td></tr></table>"
+        func ed(_ at: Int) -> NoteTextView { let t = NoteTextView.make(style: light); t.ownUndoManager = UndoManager(); t.load(html: tblTop); t.setSelectedRange(NSRange(location: at, length: 0)); return t }
+        var t = ed(1); t.deleteBackward(nil); eq(t.html, "<table><tr><td>a</td><td>b</td></tr></table>", "Backspace in a table's first cell removes the empty line above")
+        t = ed(0); t.deleteForward(nil); eq(t.html, "<table><tr><td>a</td><td>b</td></tr></table>", "Delete on an empty line above a table removes it")
+        t = ed(0); t.deleteBackward(nil); eq(t.html, "<table><tr><td>a</td><td>b</td></tr></table>", "Backspace on an empty first line removes it")
+        t = NoteTextView.make(style: light); t.ownUndoManager = UndoManager(); t.load(html: "<p>x</p><table><tr><td>a</td></tr></table>"); t.setSelectedRange(NSRange(location: 2, length: 0)); t.deleteBackward(nil)
+        check(t.html.contains("<p>x</p>"), "Backspace at a table's start after text: the text stays")
+    }
+    // Highlights: kept when saved and loaded again, and tinted through the selection.
+    do {
+        let t = NoteTextView.make(style: light); t.ownUndoManager = UndoManager(); t.load(html: "<p>one two</p>")
+        t.setSelectedRange(NSRange(location: 4, length: 3)); t.setHighlight(NoteStyle.highlightColors[0])
+        let saved = t.html
+        check(saved.contains("background:"), "highlight saved (\(saved))")
+        let back = NoteTextView.make(style: light); back.load(html: saved)
+        check(back.textStorage!.attribute(.dlHighlight, at: 5, effectiveRange: nil) != nil, "highlight loaded again")
+        let sel = t.selectedTextAttributes[.backgroundColor] as? NSColor
+        check(sel.map { !$0.isClose(to: .selectedTextBackgroundColor) } ?? false, "selected highlight shows its colour")
+        t.setSelectedRange(NSRange(location: 0, length: 3))
+        check((t.selectedTextAttributes[.backgroundColor] as? NSColor).map { $0.isClose(to: .selectedTextBackgroundColor) } ?? true, "plain selection keeps the system colour")
+    }
+
+    // Formatting inside table cells is kept (highlight, bold, italic, links), and old plain cells read as before.
+    do {
+        let rich = "<table><tr><th>Topic</th><th>Level</th></tr><tr><td><b>Syllogisms</b> — <i>High</i></td><td><a href=\"https://x.dev\">link</a> &amp; more</td></tr></table>"
+        let t = NoteTextView.make(style: light); t.ownUndoManager = UndoManager(); t.load(html: rich)
+        eq(t.html, rich, "formatted cells load and save unchanged")
+        let at = (t.string as NSString).range(of: "High").location
+        t.setSelectedRange(NSRange(location: at, length: 4)); t.setHighlight(NoteStyle.highlightColors[0])
+        let saved = t.html
+        check(saved.contains("background: rgba(255, 241, 118") && saved.contains("<i>High</i>"), "highlight in a cell is saved (\(saved))")
+        let back = NoteTextView.make(style: light); back.load(html: saved)
+        eq(back.html, saved, "highlight in a cell survives loading again")
+        back.setSelectedRange(NSRange(location: at, length: 0)); back.editTable(.addRow)
+        check(back.html.contains("<i>High</i>") && back.html.contains("background:"), "adding a row keeps the cells' formatting")
+        let old = NoteTextView.make(style: light); old.load(html: "<table><tr><td>Profit &amp; Loss</td><td>2 &lt; 3</td></tr></table>")
+        eq(old.html, "<table><tr><td>Profit &amp; Loss</td><td>2 &lt; 3</td></tr></table>", "plain cells from older notes read as before")
+    }
 
     // Claude / ChatGPT: the answer in a <div>, list items wrapped in <p>, line breaks between tags.
     let chat = "<div class=\"response\"><p>Intro line.</p>\n<h3>Section</h3>\n<ul>\n<li>\n<p><strong>First</strong> point</p>\n</li>\n<li>\n<p>Second point</p>\n<ul>\n<li>Nested</li>\n</ul>\n</li>\n</ul>\n<ol>\n<li><p>One</p><p>more</p></li>\n<li><p>Two</p></li>\n</ol>\n<p>After <b>list</b> and <i>a</i> <b>space</b>.</p>\n<table>\n<thead>\n<tr>\n<th>A</th>\n<th>B</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>x</td>\n<td>y</td>\n</tr>\n</tbody>\n</table>\n<pre><code>  indented\n</code></pre></div>"

@@ -180,6 +180,7 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
 
     public override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        showHighlightInSelection()
         guard !stillSelecting, let ts = textStorage else { return }
         // At the start of a line, type in that line's style (a table cell, a quote, a heading), not the previous line's.
         let r = selectedRange()
@@ -192,6 +193,22 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
             typingAttributes = t
         }
         onStateChange?(formatState)
+    }
+
+    private lazy var plainSelection = selectedTextAttributes[.backgroundColor] ?? NSColor.selectedTextBackgroundColor
+
+    /// Highlighted text keeps a tint of its highlighter colour while selected, as on the phone (the
+    /// selection used to cover it, so a new highlight only showed once you clicked away).
+    func showHighlightInSelection() {
+        let r = selectedRange()
+        var a = selectedTextAttributes
+        if r.length > 0, r.location < storage.length, storage.attribute(.dlHighlight, at: r.location, effectiveRange: nil) != nil,
+           let hl = storage.attribute(.backgroundColor, at: r.location, effectiveRange: nil) as? NSColor {
+            a[.backgroundColor] = hl.blended(withFraction: 0.3, of: .selectedTextBackgroundColor) ?? hl
+        } else {
+            a[.backgroundColor] = plainSelection
+        }
+        selectedTextAttributes = a
     }
 
     // MARK: Wiki links and tags
@@ -349,6 +366,33 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
         if let select { setSelectedRange(select) }
     }
 
+    func cellBlock(at i: Int) -> NSTextTableBlock? {
+        i < storage.length ? (storage.attribute(.paragraphStyle, at: i, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.first as? NSTextTableBlock : nil
+    }
+
+    /// An empty line above a table couldn't be deleted (that would join it to the first cell), and Backspace
+    /// does nothing on an empty first line. Both now remove the empty line itself.
+    public override func deleteBackward(_ sender: Any?) {
+        let r = selectedRange()
+        if r.length == 0, r.location > 0, cellBlock(at: r.location) != nil, ns.character(at: r.location - 1) == 10,
+           r.location == 1 || ns.character(at: r.location - 2) == 10, cellBlock(at: r.location - 1) == nil {
+            replace(NSRange(location: r.location - 1, length: 1), with: NSAttributedString(string: ""), select: NSRange(location: r.location - 1, length: 0)); return
+        }
+        if r.length == 0, r.location == 0, ns.length > 1, ns.character(at: 0) == 10, cellBlock(at: 0) == nil {
+            replace(NSRange(location: 0, length: 1), with: NSAttributedString(string: ""), select: NSRange(location: 0, length: 0)); return
+        }
+        super.deleteBackward(sender)
+    }
+
+    public override func deleteForward(_ sender: Any?) {
+        let r = selectedRange()
+        if r.length == 0, r.location + 1 < ns.length, ns.character(at: r.location) == 10, r.location == 0 || ns.character(at: r.location - 1) == 10,
+           cellBlock(at: r.location) == nil, cellBlock(at: r.location + 1) != nil {
+            replace(NSRange(location: r.location, length: 1), with: NSAttributedString(string: ""), select: NSRange(location: r.location, length: 0)); return
+        }
+        super.deleteForward(sender)
+    }
+
     /// Changes attributes with undo.
     func changeAttributes(_ r: NSRange, _ f: (NSTextStorage) -> Void) {
         guard shouldChangeText(in: r, replacementString: nil) else { return }
@@ -492,6 +536,7 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
                 NoteHTML.applyTheme(s, style: style, range: r)
             }
         }
+        showHighlightInSelection()
         onStateChange?(formatState)
     }
 
@@ -885,8 +930,8 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
         }
         // Plain and rich text take the cell's own style when read, so only HTML and notes can hold copied cells.
         if structured && !cellParas.isEmpty && !others { grid = NoteBlocks.tableRows(a, cellParas, fromFirstCell: true).0 }
-        else if let plain, plain.contains("\t") {
-            grid = plain.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines).components(separatedBy: "\n").map { $0.components(separatedBy: "\t") }
+        else if let plain, plain.contains("\t") {   // a spreadsheet's cells: plain text, written as cell HTML
+            grid = plain.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines).components(separatedBy: "\n").map { $0.components(separatedBy: "\t").map { NoteCodec.escape($0.trimmingCharacters(in: .whitespaces)) } }
         }
         if let grid, grid.count > 1 || (grid.first?.count ?? 0) > 1 {
             let hull = NSUnionRange(paras.first!, paras.last!)
@@ -894,14 +939,14 @@ public final class NoteTextView: NSTextView, NSTextStorageDelegate {
             let width = max(rows[0].count, cell.column + (grid.map(\.count).max() ?? 1))
             while rows.count < cell.row + grid.count { rows.append([]) }
             for i in rows.indices where rows[i].count < width { rows[i] += Array(repeating: "", count: width - rows[i].count) }
-            for (dr, line) in grid.enumerated() { for (dc, v) in line.enumerated() { rows[cell.row + dr][cell.column + dc] = v.trimmingCharacters(in: .whitespaces) } }
+            for (dr, line) in grid.enumerated() { for (dc, v) in line.enumerated() { rows[cell.row + dr][cell.column + dc] = v } }
             rebuildTable(hull, rows: rows, header: header, focus: (cell.row + grid.count - 1, cell.column + (grid.last?.count ?? 1) - 1))
             return true
         }
-        // One line of plain text in this cell (a cell holds plain text only).
+        // One line in this cell, keeping bold, italic, underline, strikethrough and links.
         let r = selectedRange()
         let p = paragraphs(in: NSRange(location: r.location, length: 0)).first!
-        let line = NSMutableAttributedString(string: (grid?.first?.first ?? a.string).replacingOccurrences(of: "\u{FFFC}", with: ""), attributes: cleanTyping(typingAttributes))
+        let line = NSMutableAttributedString(attributedString: sanitize(a))
         line.mutableString.replaceOccurrences(of: "[\\n\\t\\u2028]+", with: " ", options: .regularExpression, range: NSRange(location: 0, length: line.length))
         while line.length > 0, line.string.hasSuffix(" ") { line.deleteCharacters(in: NSRange(location: line.length - 1, length: 1)) }
         while line.length > 0, line.string.hasPrefix(" ") { line.deleteCharacters(in: NSRange(location: 0, length: 1)) }

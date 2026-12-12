@@ -88,7 +88,7 @@ object NoteFormat {
         val rows = Regex("<tr(\\s[^>]*)?>([\\s\\S]*?)</tr>", RegexOption.IGNORE_CASE).findAll(inner).mapIndexed { i, row ->
             val cells = Regex("<(t[hd])(\\s[^>]*)?>([\\s\\S]*?)</t[hd]>", RegexOption.IGNORE_CASE).findAll(row.groupValues[2]).map { c ->
                 if (i == 0 && c.groupValues[1].equals("th", true)) header = true
-                NoteCodec.blockText(c.groupValues[3])
+                NoteCodec.cellHtml(c.groupValues[3])
             }.toList()
             cells
         }.filter { it.isNotEmpty() }.toList()
@@ -106,7 +106,7 @@ object NoteFormat {
         is Block.Divider -> "<hr>"
         is Block.Table -> "<table>" + b.rows.mapIndexed { i, r ->
             val t = if (i == 0 && b.header) "th" else "td"
-            "<tr>" + r.joinToString("") { "<$t>${NoteCodec.escape(it)}</$t>" } + "</tr>"
+            "<tr>" + r.joinToString("") { "<$t>$it</$t>" } + "</tr>"   // cells are inline HTML (NoteCodec.cellHtml)
         }.joinToString("") + "</table>"
     }
 
@@ -196,7 +196,7 @@ object NoteFormat {
                 is Block.Divider -> sb.append("---\n\n")
                 is Block.Table -> {
                     val rows = b.rows
-                    fun line(r: List<String>) = "| " + r.joinToString(" | ") { it.replace("|", "\\|").replace("\n", " ") } + " |"
+                    fun line(r: List<String>) = "| " + r.joinToString(" | ") { inlineToMarkdown(it).replace("|", "\\|").replace("\n", " ") } + " |"
                     val head = if (b.header) rows.first() else List(rows.first().size) { "" }
                     sb.append(line(head)).append('\n')
                     sb.append("|" + head.joinToString("|") { " --- " } + "|").append('\n')
@@ -312,7 +312,7 @@ object NoteFormat {
                     while (i < lines.size && lines[i].trim().startsWith("|")) { rows += cells(lines[i]); i++ }
                     i--
                     val w = rows.maxOf { it.size }
-                    out.append(blockHtml(Block.Table(rows.map { r -> r + List(w - r.size) { "" } }, header = rows.first().any { it.isNotBlank() })))
+                    out.append(blockHtml(Block.Table(rows.map { r -> r.map(::inlineFromMarkdown) + List(w - r.size) { "" } }, header = rows.first().any { it.isNotBlank() })))
                 }
                 Regex("^[-*+]\\s+\\[([ xX])]\\s+").containsMatchIn(t) -> {
                     flushPara(); closeList()

@@ -1,5 +1,6 @@
 package com.dayline.app.ui.notes
 
+import com.mohamedrejeb.richeditor.ui.BasicRichTextEditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -170,30 +171,40 @@ internal fun TableBlock(body: NoteBodyModel, seg: NoteBodyModel.TableSeg, readOn
     var focusCol by remember { mutableIntStateOf(0) }
     val line = MaterialTheme.colorScheme.outlineVariant
     val cellStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface)
+    val cellWidth = 130.dp
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
             Column(Modifier.border(1.dp, line, RoundedCornerShape(6.dp)).clip(RoundedCornerShape(6.dp))) {
                 seg.rows.forEachIndexed { r, row ->
                     val header = seg.header && r == 0
                     Row(
-                        Modifier.height(IntrinsicSize.Min)
+                        Modifier
                             .background(if (header) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f) else Color.Transparent)
-                            // Row lines are drawn by each row (a divider has no width inside a sideways-scrolling table).
-                            .drawBehind { if (r > 0) drawRect(line, size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx())) },
+                            // Row and column lines are drawn by each row (a divider has no width inside a sideways-scrolling
+                            // table). Columns have a fixed width, so no intrinsic row height is needed: measuring the
+                            // formatted cells that way kept them laying out again forever.
+                            .drawBehind {
+                                if (r > 0) drawRect(line, size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx()))
+                                for (c in 1 until seg.columns) {
+                                    val x = (cellWidth.toPx() + 1.dp.toPx()) * c - 1.dp.toPx()
+                                    drawRect(line, topLeft = androidx.compose.ui.geometry.Offset(x, 0f), size = androidx.compose.ui.geometry.Size(1.dp.toPx(), size.height))
+                                }
+                            },
                     ) {
                         for (c in 0 until seg.columns) {
-                            if (c > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
-                            BasicTextField(
-                                value = row.getOrElse(c) { "" },
-                                onValueChange = { body.setCell(seg, r, c, it) },
+                            if (c > 0) Spacer(Modifier.width(1.dp))
+                            val cell = row.getOrNull(c)
+                            if (cell == null) Spacer(Modifier.width(cellWidth)) else BasicRichTextEditor(
+                                state = cell,
                                 readOnly = readOnly,
                                 singleLine = false,
                                 textStyle = cellStyle.copy(fontWeight = if (header) FontWeight.SemiBold else null),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 modifier = Modifier
-                                    .width(130.dp)
-                                    .onFocusChanged { if (it.isFocused) { focusRow = r; focusCol = c } }
+                                    .width(cellWidth)
+                                    // The formatting bar (bold, highlight, colour…) acts on the cell being typed in.
+                                    .onFocusChanged { if (it.isFocused) { focusRow = r; focusCol = c; body.activeCell = cell } }
                                     .padding(horizontal = 8.dp, vertical = 7.dp),
                             )
                         }

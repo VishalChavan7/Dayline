@@ -72,10 +72,13 @@ class NoteBodyModel {
         var text by mutableStateOf(text)
         var language by mutableStateOf(language)
     }
+    /** A table whose cells hold formatted text (stored as inline HTML, see [NoteCodec.cellHtml]). */
     class TableSeg(override val key: Long, rows: List<List<String>>, header: Boolean) : Seg {
-        val rows = mutableStateListOf<List<String>>().apply { addAll(rows) }
+        val rows = mutableStateListOf<List<RichTextState>>().apply { addAll(rows.map { r -> r.map(::cellState) }) }
         var header by mutableStateOf(header)
         val columns: Int get() = rows.maxOfOrNull { it.size } ?: 1
+        /** Each cell as inline HTML, rows padded to the table's width. */
+        fun cellsHtml(): List<List<String>> = rows.map { r -> r.map { NoteCodec.cellHtml(it.toHtml()) } + List(columns - r.size) { "" } }
     }
     class DividerSeg(override val key: Long) : Seg
 
@@ -85,6 +88,8 @@ class NoteBodyModel {
     /** A text block that should take focus once it's on screen (caret at its end, or start). */
     var focusTarget by mutableStateOf<Long?>(null)
     var focusAtStart = false
+    /** The table cell being typed in, if any: the formatting bar acts on it. */
+    var activeCell by mutableStateOf<RichTextState?>(null)
     private var nextKey = 1L
     private var nextCheck = 50_000_000L
 
@@ -131,7 +136,7 @@ class NoteBodyModel {
     }
 
     val firstText: TextSeg get() = (segments.firstOrNull { it is TextSeg } as TextSeg?) ?: TextSeg(-1, compactRichTextState())
-    val activeRich: RichTextState get() = (active ?: firstText).rich
+    val activeRich: RichTextState get() = activeCell ?: (active ?: firstText).rich
 
     fun toHtml(): String = segments.joinToString("") { s ->
         when (s) {
@@ -142,7 +147,7 @@ class NoteBodyModel {
             }
             is CheckSeg -> NoteCodec.checksHtml(s.items.map { CheckItem(it.text, it.done) })
             is CodeSeg -> NoteFormat.blockHtml(NoteFormat.Block.Code(s.text, s.language))
-            is TableSeg -> NoteFormat.blockHtml(NoteFormat.Block.Table(s.rows.map { r -> r + List(s.columns - r.size) { "" } }, s.header))
+            is TableSeg -> NoteFormat.blockHtml(NoteFormat.Block.Table(s.cellsHtml(), s.header))
             is DividerSeg -> "<hr>"
         }
     }
@@ -153,7 +158,7 @@ class NoteBodyModel {
             is QuoteSeg -> s.rich.toText().isBlank()
             is CheckSeg -> s.items.all { it.text.isBlank() }
             is CodeSeg -> s.text.isBlank()
-            is TableSeg -> s.rows.all { r -> r.all { it.isBlank() } }
+            is TableSeg -> s.rows.all { r -> r.all { it.toText().isBlank() } }
             is DividerSeg -> false
         }
     }
@@ -176,7 +181,7 @@ class NoteBodyModel {
             is RichSeg -> listOf(s.rich.annotatedString, (s as? QuoteSeg)?.kind.orEmpty())
             is CheckSeg -> s.items.toList()
             is CodeSeg -> listOf(s.text, s.language)
-            is TableSeg -> listOf(s.rows.toList(), s.header)
+            is TableSeg -> listOf(s.rows.map { r -> r.map { it.annotatedString } }, s.header)
             is DividerSeg -> s.key
         }
     }
@@ -295,7 +300,7 @@ class NoteBodyModel {
             is CodeSeg -> newText(seg.text.split("\n").joinToString("") { line ->
                 if (line.isEmpty()) "<br>" else "<p>" + NoteCodec.escape(line).replace(Regex("^ +")) { m -> "&nbsp;".repeat(m.value.length) } + "</p>"
             })
-            is TableSeg -> newText(seg.rows.joinToString("") { r -> "<p>" + NoteCodec.escape(r.joinToString(" · ")) + "</p>" })
+            is TableSeg -> newText(seg.cellsHtml().joinToString("") { r -> "<p>" + r.joinToString(" · ") + "</p>" })
             else -> null
         }
         segments.removeAt(at)
@@ -310,16 +315,18 @@ class NoteBodyModel {
     }
 
     // Tables
+    /** Puts plain text in a cell (one line). */
     fun setCell(t: TableSeg, row: Int, col: Int, text: String) {
         val r = t.rows.getOrNull(row) ?: return
-        t.rows[row] = (r + List((col + 1 - r.size).coerceAtLeast(0)) { "" }).toMutableList().also { it[col] = text.replace("\n", " ") }
+        if (col >= r.size) t.rows[row] = r + List(col + 1 - r.size) { cellState("") }
+        t.rows[row][col].setText(text.replace("\n", " "))
     }
-    fun addRow(t: TableSeg, after: Int = t.rows.lastIndex) { t.rows.add((after + 1).coerceIn(0, t.rows.size), List(t.columns) { "" }) }
+    fun addRow(t: TableSeg, after: Int = t.rows.lastIndex) { t.rows.add((after + 1).coerceIn(0, t.rows.size), List(t.columns) { cellState("") }) }
     fun addColumn(t: TableSeg, after: Int = t.columns - 1) {
         val cols = t.columns
         for (i in t.rows.indices) {
-            val r = t.rows[i] + List(cols - t.rows[i].size) { "" }
-            t.rows[i] = r.toMutableList().apply { add((after + 1).coerceIn(0, size), "") }
+            val r = t.rows[i] + List(cols - t.rows[i].size) { cellState("") }
+            t.rows[i] = r.toMutableList().apply { add((after + 1).coerceIn(0, size), cellState("")) }
         }
     }
     fun deleteRow(t: TableSeg, row: Int) { if (t.rows.size > 1) t.rows.removeAt(row.coerceIn(0, t.rows.lastIndex)) else remove(t) }
@@ -561,7 +568,7 @@ internal fun TextSegmentEditor(
             .focusRequester(seg.focus)
             .onFocusChanged { f ->
                 focused = f.isFocused
-                if (f.isFocused) body.active = seg
+                if (f.isFocused) { body.active = seg; body.activeCell = null }
             }
             .drawWithContent {
                 drawContent()
@@ -638,3 +645,6 @@ internal fun RichTextState.liftTagLine(k: Int, ranges: List<IntRange> = paragrap
     selection = TextRange(caret)
     return label
 }
+
+/** A table cell's editable text, from the cell's inline HTML. */
+internal fun cellState(html: String): RichTextState = compactRichTextState().apply { if (html.isNotBlank()) setHtml("<p>$html</p>") }
