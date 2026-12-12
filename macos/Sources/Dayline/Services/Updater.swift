@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Combine
+import DaylineCore
 
 /// Checks GitHub Releases for a newer Mac build ("Dayline-mac-<version>.zip" on a "mac-v<version>" release),
 /// downloads it, and swaps it in place of the running app.
@@ -49,21 +50,11 @@ final class Updater: ObservableObject {
                 state = userInitiated ? .failed("Couldn't reach GitHub. Try again later.") : .idle
                 return
             }
-            for rel in list {
-                guard (rel["draft"] as? Bool) != true, (rel["prerelease"] as? Bool) != true,
-                      let tag = rel["tag_name"] as? String, tag.hasPrefix("mac-v"),
-                      let assets = rel["assets"] as? [[String: Any]],
-                      let asset = assets.first(where: { (($0["name"] as? String) ?? "").hasPrefix("Dayline-mac") && (($0["name"] as? String) ?? "").hasSuffix(".zip") }),
-                      let url = (asset["browser_download_url"] as? String).flatMap(URL.init(string:)) else { continue }
-                let version = String(tag.dropFirst(5))
-                if Self.isNewer(version, than: current) {
-                    assetURL = url
-                    let notes = ((rel["body"] as? String) ?? "").components(separatedBy: "## Install").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    state = .available(version: version, notes: notes)
-                    await download(version: version)
-                } else {
-                    state = userInitiated ? .upToDate : .idle
-                }
+            if let rel = MacRelease.newest(in: list), MacRelease.isNewer(rel.version, than: current) {
+                assetURL = rel.url
+                let notes = rel.notes.components(separatedBy: "## Install").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                state = .available(version: rel.version, notes: notes)
+                await download(version: rel.version)
                 return
             }
             state = userInitiated ? .upToDate : .idle
@@ -125,14 +116,6 @@ final class Updater: ObservableObject {
         if p.terminationStatus != 0 { throw SyncError("\(URL(fileURLWithPath: tool).lastPathComponent) failed") }
     }
 
-    static func isNewer(_ a: String, than b: String) -> Bool {
-        let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
-        for i in 0..<max(x.count, y.count) {
-            let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
-            if p != q { return p > q }
-        }
-        return false
-    }
 
     var caption: String {
         switch state {

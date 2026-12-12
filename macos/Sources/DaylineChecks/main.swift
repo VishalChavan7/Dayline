@@ -256,6 +256,20 @@ let phoneNotes = #"{"app":"\#(BackupCodec.appId)","formatVersion":1,"notes":[{"i
 let pn = try BackupCodec.decode(Data(phoneNotes.utf8)).notes.first!
 check(pn.archivedAt == Date(epochMillis: 3) && pn.trashedAt == nil && pn.locked, "phone note states decode")
 
+// MARK: Mac updates
+func rel(_ tag: String, _ zip: String?, draft: Bool = false, pre: Bool = false) -> [String: Any] {
+    ["tag_name": tag, "draft": draft, "prerelease": pre, "body": "notes \(tag)",
+     "assets": zip.map { [["name": $0, "browser_download_url": "https://example.com/\($0)"]] } ?? []]
+}
+// GitHub's own order on 2026-12-12: 1.3.9 and 1.3.8 above 1.3.10.
+let releases = [rel("mac-v1.3.9", "Dayline-mac-1.3.9.zip"), rel("mac-v1.3.8", "Dayline-mac-1.3.8.zip"), rel("mac-v1.3.10", "Dayline-mac-1.3.10.zip"),
+                rel("v1.2.0", "Dayline-v1.2.0.apk"), rel("mac-v1.4.0", "Dayline-mac-1.4.0.zip", pre: true),
+                rel("mac-v1.5.0", "Dayline-mac-1.5.0.zip", draft: true), rel("mac-v1.6.0", nil)]
+eq(MacRelease.newest(in: releases)?.version, "1.3.10", "newest Mac release whatever GitHub's order")
+eq(MacRelease.newest(in: releases)?.url.lastPathComponent, "Dayline-mac-1.3.10.zip", "its zip")
+check(MacRelease.newest(in: [rel("v1.2.0", "Dayline-v1.2.0.apk")]) == nil, "no Mac release")
+check(MacRelease.isNewer("1.3.10", than: "1.3.9") && !MacRelease.isNewer("1.3.9", than: "1.3.10") && !MacRelease.isNewer("1.3.10", than: "1.3.10"), "version order")
+
 MainActor.assumeIsolated { runBlockLayoutChecks(); runEditorChecks(); runPasteChecks() }
 
 print(failures == 0 ? "All \(passed) checks passed." : "\(failures) failed, \(passed) passed.")
