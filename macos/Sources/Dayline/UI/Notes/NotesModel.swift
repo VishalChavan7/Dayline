@@ -168,12 +168,13 @@ struct SteadyWidth: ViewModifier {
     @State private var inset: CGFloat = 0            // the app sidebar's width, last seen open
     @State private var pinned: CGFloat?
     @State private var target: CGFloat = 0
+    var onPage = false                                     // a task page, on the page colour rather than Notes' card
     func body(content: Content) -> some View {
         PageBox {
             content
                 .frame(width: pinned)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(scheme.card)                   // fills the column's new room until then
+                .background(onPage ? scheme.background : scheme.card)   // fills the column's new room until then
                 .clipped()
                 .background(GeometryReader { geo in
                     Color.clear

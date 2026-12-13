@@ -74,9 +74,11 @@ struct RootView: View {
                 .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
         } detail: {
             ZStack(alignment: .bottom) {
-                content
+                Group {
+                    if slidesItself { content } else { content.modifier(SteadyWidth(onPage: true)) }
+                }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .screenBackground()
+                    .background { Color.clear.screenBackground().ignoresSafeArea() }
                 if let u = nav.undo { UndoBar(message: u.message, action: u.action) { nav.undo = nil } }
                 if let n = store.notice { NoticeBar(message: n) { store.notice = nil } }
             }
@@ -92,6 +94,7 @@ struct RootView: View {
             }
         }
         .searchable(text: $nav.search, placement: .sidebar, prompt: "Search tasks and notes")
+        .modifier(NoTitleBarBand())
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 RefreshButton()
@@ -108,6 +111,11 @@ struct RootView: View {
             guard n != nil else { return }
             Task { try? await Task.sleep(for: .seconds(5)); if store.notice == n { store.notice = nil } }
         }
+    }
+
+    /// Notes and Journal hold their own width while the sidebar slides; every other page is held here.
+    var slidesItself: Bool {
+        nav.search.trimmingCharacters(in: .whitespaces).isEmpty && [.notes, .journal].contains(nav.destination ?? .today)
     }
 
     @ViewBuilder var content: some View {
@@ -192,7 +200,7 @@ struct Sidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+        .listRowInsets(EdgeInsets(top: 1, leading: -8, bottom: 1, trailing: -8))   // the sidebar list insets rows 16 points; line them up with the search field's 8
         .listRowBackground(Color.clear)
     }
 
@@ -290,5 +298,13 @@ struct NoticeBar: View {
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: Radius.inner, style: .continuous).fill(Color(hex: 0x2F3033)))
         .padding(.bottom, 18)
+    }
+}
+
+/// macOS draws the title bar's band over the page starting a few points left of the sidebar's edge, so the
+/// sidebar's edge stepped at the title bar. Without the band, the sidebar and the page both run to the top.
+private struct NoTitleBarBand: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) { content.toolbarBackgroundVisibility(.hidden, for: .windowToolbar) } else { content }
     }
 }
