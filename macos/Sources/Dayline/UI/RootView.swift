@@ -200,7 +200,7 @@ struct Sidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets(top: 1, leading: -8, bottom: 1, trailing: -8))   // the sidebar list insets rows 16 points; line them up with the search field's 8
+        .listRowInsets(EdgeInsets(top: 1, leading: -6, bottom: 1, trailing: -6))   // the sidebar list insets rows 16 points; line them up with the search field (10 points in)
         .listRowBackground(Color.clear)
     }
 

@@ -5,9 +5,20 @@ set -euo pipefail
 cd "$(dirname "$0")"
 VERSION="$(cat VERSION)"
 BUILD="$(date -u +%y%m%d%H%M)"
+# Swift 6.4's new build system links the app as built for macOS 14, which loses Liquid Glass; the original
+# one records the real SDK (checked below).
+SPM="-c release --arch arm64 --build-system native"
 
-swift build -c release --arch arm64 --product Dayline
-BIN="$(swift build -c release --arch arm64 --show-bin-path)/Dayline"
+swift build $SPM --product Dayline
+BIN="$(swift build $SPM --show-bin-path)/Dayline"
+# Linked without the SDK's real version (after an Xcode update, until `sudo xcodebuild -runFirstLaunch`),
+# the app says it was built for macOS 14 and macOS 26+ draw it in the old style instead of Liquid Glass.
+# Releases are built against the macOS 27 SDK (Xcode 27).
+SDKV="$(xcrun vtool -show-build "$BIN" 2>/dev/null | awk '$1 == "sdk" {print $2; exit}')"
+case "$SDKV" in 2[7-9]*|[3-9][0-9]*) ;;
+  *) echo "error: Dayline was linked against macOS SDK ${SDKV:-unknown}, not 27 or later (Xcode 27), so it would lose macOS 26 and 27's look."
+     echo "Update Xcode to 27 if it is older, then run: sudo xcodebuild -runFirstLaunch   (and build again)"; exit 1 ;;
+esac
 
 APP=build/Dayline.app
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -31,8 +42,8 @@ cp Resources/WidgetArt/*.png "$APP/Contents/Resources/"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 
 # Desktop widgets: a WidgetKit extension inside the app.
-swift build -c release --arch arm64 --product DaylineWidgets
-WBIN="$(swift build -c release --arch arm64 --show-bin-path)/DaylineWidgets"
+swift build $SPM --product DaylineWidgets
+WBIN="$(swift build $SPM --show-bin-path)/DaylineWidgets"
 APPEX="$APP/Contents/PlugIns/DaylineWidgets.appex"
 mkdir -p "$APPEX/Contents/MacOS" "$APPEX/Contents/Resources"
 cp "$WBIN" "$APPEX/Contents/MacOS/DaylineWidgets"
@@ -42,7 +53,7 @@ sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" Resources/Widgets-In
 TMPD="$(mktemp -d)"
 find "$(pwd)/Sources/DaylineWidgets" -name '*.swift' > "$TMPD/sources.txt"
 # (SwiftPM's older layout, then the one Xcode 26.2's toolchain writes)
-{ find "$(swift build -c release --arch arm64 --show-bin-path)/DaylineWidgets.build" -name '*.swiftconstvalues' 2>/dev/null || true
+{ find "$(swift build $SPM --show-bin-path)/DaylineWidgets.build" -name '*.swiftconstvalues' 2>/dev/null || true
   find .build/out/Intermediates.noindex -path '*/Release/DaylineWidgets*' -name '*.swiftconstvalues' 2>/dev/null || true; } > "$TMPD/constvals.txt"
 echo "const values: $(wc -l < "$TMPD/constvals.txt") file(s)"
 if xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
