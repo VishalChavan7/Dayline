@@ -9,7 +9,6 @@ public struct DayValue: Hashable, Sendable { public var date: Day; public var va
 
 public struct ProjectProgress: Hashable, Sendable {
     public var projectId: Int64, name: String, color: Int32, completed: Int, total: Int, focusMinutes: Int
-    public var fraction: Double { total == 0 ? 0 : Double(completed) / Double(total) }
 }
 
 public struct StatsReport: Sendable {

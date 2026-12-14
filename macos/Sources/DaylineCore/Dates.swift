@@ -60,10 +60,8 @@ public struct Day: Hashable, Comparable, Codable, Sendable, CustomStringConverti
         default: return 31
         }
     }
-    public var lengthOfMonth: Int { let p = ymd; return Day.length(year: p.year, month: p.month) }
     public var firstOfMonth: Day { let p = ymd; return Day(year: p.year, month: p.month, day: 1) }
     public var lastOfMonth: Day { let p = ymd; return Day(year: p.year, month: p.month, day: Day.length(year: p.year, month: p.month)) }
-    public var dayOfYear: Int { epochDay - Day(year: year, month: 1, day: 1).epochDay + 1 }
 
     public func plusDays(_ n: Int) -> Day { Day(epochDay: epochDay + n) }
     public func minusDays(_ n: Int) -> Day { Day(epochDay: epochDay - n) }
@@ -79,8 +77,6 @@ public struct Day: Hashable, Comparable, Codable, Sendable, CustomStringConverti
     }
     public func minusMonths(_ n: Int) -> Day { plusMonths(-n) }
     public func plusYears(_ n: Int) -> Day { plusMonths(12 * n) }
-
-    public func withDayOfMonth(_ d: Int) -> Day { let p = ymd; return Day(year: p.year, month: p.month, day: min(max(1, d), Day.length(year: p.year, month: p.month))) }
 
     public static func < (a: Day, b: Day) -> Bool { a.epochDay < b.epochDay }
     public static func - (a: Day, b: Day) -> Int { a.epochDay - b.epochDay }

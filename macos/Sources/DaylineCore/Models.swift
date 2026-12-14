@@ -169,7 +169,6 @@ public struct Note: Identifiable, Hashable, Sendable {
     public var locked = false
     public init(id: Int64, title: String) { self.id = id; self.title = title }
     public var isArchived: Bool { archivedAt != nil }
-    public var isTrashed: Bool { trashedAt != nil }
 }
 
 public struct FocusSession: Hashable, Sendable {

@@ -235,22 +235,6 @@ struct DaylineCommands: Commands {
     }
 }
 
-struct SyncButton: View {
-    @EnvironmentObject var sync: SyncService
-    var body: some View {
-        if sync.enabled {
-            Button { Task { await sync.syncNow() } } label: {
-                Label("Sync", systemImage: sync.status == .syncing ? "arrow.triangle.2.circlepath" : {
-                    if case .failed = sync.status { return "exclamationmark.icloud" }
-                    return "checkmark.icloud"
-                }())
-            }
-            .help(sync.statusText)
-            .disabled(sync.status == .syncing)
-        }
-    }
-}
-
 struct SyncFooter: View {
     @EnvironmentObject var sync: SyncService
     var body: some View {

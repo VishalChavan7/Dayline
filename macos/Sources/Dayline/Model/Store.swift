@@ -94,7 +94,6 @@ final class Store: ObservableObject {
     var dateFormat: String { setting("date_format")?.string ?? "MEDIUM" }
     var timeFormat: String { setting("time_format")?.string ?? "SYSTEM" }
     var defaultPriority: Priority { setting("default_priority")?.string.flatMap(Priority.init(rawValue:)) ?? .MEDIUM }
-    var defaultListId: Int64? { setting("default_list")?.int.flatMap { $0 > 0 ? $0 : nil } }
     var taskReminders: Bool { setting("task_reminders")?.bool ?? true }
     var habitReminders: Bool { setting("habit_reminders")?.bool ?? true }
     var focusNotifications: Bool { setting("focus_notifications")?.bool ?? true }
@@ -161,7 +160,6 @@ final class Store: ObservableObject {
 
     var openTasks: [TaskItem] { index.open }
     var activeHabits: [Habit] { index.activeHabits }
-    var customReminders: [Reminder] { data.reminders.filter { $0.type == .CUSTOM && $0.taskId == nil } }
 
     // MARK: Tasks
 
@@ -374,13 +372,6 @@ final class Store: ObservableObject {
         changed()
     }
 
-    func addSubtask(_ taskId: Int64, _ title: String) {
-        let t = title.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { return }
-        data.subtasks.append(Subtask(id: data.nextId(data.subtasks, \.id), taskId: taskId, title: t, position: subtasks(of: taskId).count))
-        changed()
-    }
-
     // MARK: Projects, lists, tags
 
     @discardableResult
@@ -395,16 +386,6 @@ final class Store: ObservableObject {
         return p.id
     }
 
-    func deleteProject(_ id: Int64, deleteTasks: Bool) {
-        if deleteTasks { removeTaskRows(Set(data.tasks.filter { $0.projectId == id }.map(\.id))) }
-        for i in data.tasks.indices where data.tasks[i].projectId == id { data.tasks[i].projectId = nil }
-        for i in data.lists.indices where data.lists[i].projectId == id { data.lists[i].projectId = nil }
-        for i in data.notes.indices where data.notes[i].projectId == id { data.notes[i].projectId = nil }
-        for i in data.focusSessions.indices where data.focusSessions[i].projectId == id { data.focusSessions[i].projectId = nil }
-        data.projects.removeAll { $0.id == id }
-        changed()
-    }
-
     @discardableResult
     func save(_ l: TaskList) -> Int64 {
         var l = l
@@ -414,12 +395,6 @@ final class Store: ObservableObject {
         else { l.id = data.nextId(data.lists, \.id); data.lists.append(l) }
         changed()
         return l.id
-    }
-
-    func deleteList(_ id: Int64) {
-        for i in data.tasks.indices where data.tasks[i].listId == id { data.tasks[i].listId = nil }
-        data.lists.removeAll { $0.id == id }
-        changed()
     }
 
     func renameTag(_ id: Int64, _ name: String) {
@@ -608,23 +583,6 @@ final class Store: ObservableObject {
     func noteCount(label: String) -> Int { liveNotes.filter { labels(of: $0).contains(label) }.count }
 
     // MARK: Reminders and focus
-
-    func saveCustomReminder(_ r: Reminder) {
-        var r = r
-        r.type = .CUSTOM
-        guard !r.title.trimmingCharacters(in: .whitespaces).isEmpty else { notice = "A reminder needs a title."; return }
-        if let i = data.reminders.firstIndex(where: { $0.id == r.id && r.id != 0 }) { data.reminders[i] = r }
-        else { r.id = data.nextId(data.reminders, \.id); data.reminders.append(r) }
-        changed()
-    }
-
-    func dismissReminder(_ id: Int64) {
-        guard let i = data.reminders.firstIndex(where: { $0.id == id }) else { return }
-        data.reminders[i].isDismissed = true
-        changed()
-    }
-
-    func deleteReminder(_ id: Int64) { data.reminders.removeAll { $0.id == id }; changed() }
 
     func record(_ r: FocusRecord) {
         data.focusSessions.append(FocusSession(startedAt: Date(epochMillis: r.startedAtMillis), endedAt: Date(epochMillis: r.endedAtMillis),

@@ -23,7 +23,6 @@ esac
 APP=build/Dayline.app
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Dayline"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # The app icon from its Icon Composer file: macOS 26 and later draw it at their own shape (an .icns alone
 # is shrunk onto a grey tile there), and actool also writes the .icns that macOS 14 and 15 use.
 ICONS="$(mktemp -d)"

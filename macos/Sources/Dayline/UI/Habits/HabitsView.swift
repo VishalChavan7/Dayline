@@ -348,4 +348,3 @@ struct HabitEditor: View {
         .frame(width: 460)
     }
 }
-struct IdBox: Identifiable { let id: Int64 }

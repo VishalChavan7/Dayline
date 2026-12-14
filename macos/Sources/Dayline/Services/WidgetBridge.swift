@@ -13,7 +13,6 @@ final class WidgetBridge {
     private var pending: Task<Void, Never>?
     private var poll: Timer?
     private var last: WidgetSnapshot?
-    var onFocusAction: (() -> Void)?
 
     init(store: Store, timer: FocusTimer, demo: Bool) {
         self.store = store

@@ -28,7 +28,7 @@ final class RichTextController: ObservableObject {
         guard let tv = textView, tv.isEditable else { return }
         tv.window?.makeFirstResponder(tv)
         f(tv)
-        state = tv.formatState
+        if state != tv.formatState { state = tv.formatState }
     }
 }
 
@@ -63,7 +63,8 @@ struct RichTextEditor: NSViewRepresentable {
         scroll.maxMagnification = 2.5
         tv.load(html: html)
         tv.delegate = context.coordinator
-        tv.onStateChange = { [weak controller] s in controller?.state = s }
+        // Every keystroke and click reports the state; republishing an unchanged one redraws the whole format bar.
+        tv.onStateChange = { [weak controller] s in if controller?.state != s { controller?.state = s } }
         tv.onOpenNote = { context.coordinator.parent.onOpenNote($0) }
         tv.isEditable = editable
         tv.checkAccent = NSColor(scheme.primary)

@@ -20,9 +20,6 @@ interface TaskDao {
     suspend fun getAll(): List<TaskEntity>
 
     @Query("SELECT * FROM tasks WHERE id = :id")
-    fun observe(id: Long): Flow<TaskEntity?>
-
-    @Query("SELECT * FROM tasks WHERE id = :id")
     suspend fun get(id: Long): TaskEntity?
 
     @Insert

@@ -160,7 +160,6 @@ data class Note(
     val locked: Boolean = false,
 ) {
     val isArchived get() = archivedAt != null
-    val isTrashed get() = trashedAt != null
 }
 
 enum class HabitFrequency(val label: String) {

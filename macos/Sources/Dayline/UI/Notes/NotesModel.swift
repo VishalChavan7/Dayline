@@ -92,8 +92,6 @@ final class NotesUI: ObservableObject {
         selected = 0; token = UUID()
     }
     func close() { if let cur = selected { relock(cur) }; selected = nil }
-    var canGoBack: Bool { !back.isEmpty }
-    var canGoForward: Bool { !forward.isEmpty }
     func goBack(exists: (Int64) -> Bool) {
         while let id = back.popLast() {
             guard exists(id) else { continue }
